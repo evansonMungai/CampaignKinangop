@@ -1355,11 +1355,17 @@
       }
 
       function selectedEventMembers(event) {
-        return eventAudience(event).filter(member => selectedInvitees.has(member.id) && validPhone(primaryPhone(member)));
+        return eventAudience(event).filter(member => selectedInvitees.has(member.id) && memberPhoneNumbers(member).length > 0);
+      }
+
+      function memberPhoneNumbers(member) {
+        return [...new Set([primaryPhone(member), member.secondaryPhone]
+          .filter(phone => validPhone(phone))
+          .map(phone => cleanPhone(phone)))];
       }
 
       function smsLinkFor(event, members, message) {
-        const phones = [...new Set(members.map(member => cleanPhone(primaryPhone(member))))];
+        const phones = [...new Set(members.flatMap(memberPhoneNumbers))];
         const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
         const addresses = phones.join(',');
         const body = encodeURIComponent(message);
@@ -1372,10 +1378,15 @@
         const candidates = filteredInvitees(event);
         return candidates.length ? candidates.map(member => {
           const phone = primaryPhone(member);
-          const canInvite = validPhone(phone);
+          const phoneNumbers = memberPhoneNumbers(member);
+          const canInvite = phoneNumbers.length > 0;
+          const phoneLabels = [
+            phone ? `Primary: ${phone}` : '',
+            member.secondaryPhone ? `Secondary: ${member.secondaryPhone}` : ''
+          ].filter(Boolean).join(' · ');
           return `<label class="recipient-row">
             <input type="checkbox" data-invitee="${escapeHtml(member.id)}"${selectedInvitees.has(member.id) ? ' checked' : ''}${canInvite ? '' : ' disabled'}>
-            <span><strong>${escapeHtml(member.name)}</strong><small>${escapeHtml(member.ward)} · ${escapeHtml(phone || 'No primary phone')}${member.secondaryPhone ? ` · Secondary: ${escapeHtml(member.secondaryPhone)}` : ''}${canInvite ? '' : ' · <span class="unavailable">Cannot invite without a valid primary phone</span>'}</small></span>
+            <span><strong>${escapeHtml(member.name)}</strong><small>${escapeHtml(member.ward)} · ${phoneLabels ? escapeHtml(phoneLabels) : 'No phone number'}${canInvite ? '' : ' · <span class="unavailable">Cannot invite without a valid phone number</span>'}</small></span>
           </label>`;
         }).join('') : '<div class="empty">No members match this event and search.</div>';
       }
@@ -1397,9 +1408,9 @@
             <div class="recipient-list" id="inviteeRows">${inviteeRows(event)}</div>
             <div class="field" style="margin-top:15px"><label for="inviteMessage">Invitation message</label><textarea id="inviteMessage" rows="4" maxlength="500">${escapeHtml(draft)}</textarea></div>
             <div class="form-actions">
-              ${selected.length ? `<a class="btn" data-copy-recipients href="${escapeHtml(smsHref)}">Copy contacts &amp; open SMS</a>` : '<button class="btn" type="button" disabled>Select members to invite</button>'}
+              ${selected.length ? `<a class="btn" data-copy-recipients href="${escapeHtml(smsHref)}">Open SMS with selected numbers</a><button class="btn secondary" type="button" data-copy-selected-phones>Copy selected numbers</button>` : '<button class="btn" type="button" disabled>Select members to invite</button>'}
             </div>
-            <p class="sms-help">Selected primary numbers are copied and prefilled in your phone's SMS app. Review the recipients and tap Send there. Bulk texts are not sent automatically.</p>
+            <p class="sms-help">Selected members' valid primary and secondary numbers are included. Open SMS to prefill recipients, or copy the comma-separated number list to paste into your messaging app. Review the recipients and tap Send there; messages are not sent automatically.</p>
           </div>
         </section>`;
       }
@@ -2504,7 +2515,7 @@
           if (selectInvitees.dataset.selectInvitees === 'none') selectedInvitees.clear();
           else {
             const scheduledEvent = visibleEvents().find(item => item.id === activeEventId && eventIsUpcoming(item));
-            if (scheduledEvent) filteredInvitees(scheduledEvent).filter(member => validPhone(primaryPhone(member))).forEach(member => selectedInvitees.add(member.id));
+            if (scheduledEvent) filteredInvitees(scheduledEvent).filter(member => memberPhoneNumbers(member).length > 0).forEach(member => selectedInvitees.add(member.id));
           }
           render();
           return;
@@ -2512,20 +2523,33 @@
         const copyRecipients = event.target.closest('[data-copy-recipients]');
         if (copyRecipients) {
           const scheduledEvent = visibleEvents().find(item => item.id === activeEventId && eventIsUpcoming(item));
-          const phones = scheduledEvent ? [...new Set(selectedEventMembers(scheduledEvent).map(member => cleanPhone(primaryPhone(member))))] : [];
+          const phones = scheduledEvent ? [...new Set(selectedEventMembers(scheduledEvent).flatMap(memberPhoneNumbers))] : [];
           if (!phones.length) {
             event.preventDefault();
-            notify('Select at least one member with a valid primary phone number.', true);
+            notify('Select at least one member with a valid phone number.', true);
             return;
           }
           try {
             copyText(phones.join(', ')).then(
-              () => notify('Recipient numbers copied; your SMS composer is opening.'),
-              () => notify('Recipients are included in the SMS composer, but clipboard copying was blocked.', true)
+              () => notify('Selected numbers copied; your SMS composer is opening.'),
+              () => notify('The SMS composer is opening, but clipboard copying was blocked.', true)
             );
           } catch {
-            notify('Recipients are included in the SMS composer, but clipboard copying was blocked.', true);
+            notify('The SMS composer is opening, but clipboard copying was blocked.', true);
           }
+          return;
+        }
+        if (event.target.closest('[data-copy-selected-phones]')) {
+          const scheduledEvent = visibleEvents().find(item => item.id === activeEventId && eventIsUpcoming(item));
+          const phones = scheduledEvent ? [...new Set(selectedEventMembers(scheduledEvent).flatMap(memberPhoneNumbers))] : [];
+          if (!phones.length) {
+            notify('Select at least one member with a valid phone number.', true);
+            return;
+          }
+          copyText(phones.join(', ')).then(
+            () => notify(`${phones.length} selected phone number${phones.length === 1 ? '' : 's'} copied.`),
+            () => notify('Could not copy the selected numbers. Check clipboard permissions and try again.', true)
+          );
           return;
         }
         const sectionButton = event.target.closest('[data-section]');

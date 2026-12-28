@@ -36,7 +36,7 @@ New members need a primary phone number; a secondary phone number is optional. T
 
 The dashboard includes member and voter totals, ward statistics, CSV member export, a six-month registration chart, and directory search by name, phone, ward, or station.
 
-Administrators can schedule events for Kinangop or an optional ward, update the diary status to held or closed, and invite all matching members or selected individuals. Upcoming events appear in the notification bell. Edit the invitation, then use **Copy contacts & open SMS**. Selected primary numbers are copied when browser permissions allow and prefilled in the phone's SMS composer. The administrator reviews and sends the message from the phone; the app does not send or schedule texts in the background.
+Administrators can schedule events for Kinangop or an optional ward, update the diary status to held or closed, and invite all matching members or selected individuals. The invitation list shows member names, wards, and phone numbers. Edit the invitation, then use **Open SMS with selected numbers** to prefill the selected members' valid primary and secondary numbers in the phone's SMS composer, or **Copy selected numbers** to copy a comma-separated list for pasting into a messaging app. The administrator reviews and sends the message from the phone; the app does not send or schedule texts in the background.
 
 ## Web and Android packaging
 
