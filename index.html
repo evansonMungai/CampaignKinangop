@@ -243,11 +243,25 @@
     .ward-map-marker-dot { fill: var(--green); stroke: #fff; stroke-width: 1.5; }
     .ward-map-marker-count { fill: #fff; font-size: 11px; font-weight: 850; text-anchor: middle; }
     .ward-map-marker-label { fill: var(--green-dark); font-size: 11px; font-weight: 750; paint-order: stroke; stroke: #fff; stroke-linejoin: round; stroke-width: 3px; text-anchor: middle; }
+    .ward-map-centre-marker { cursor: pointer; }
+    .ward-map-centre-marker circle { fill: #b94a36; stroke: #fff; stroke-width: 2; }
+    .ward-map-centre-marker text { fill: #fff; font-size: 8px; font-weight: 850; text-anchor: middle; pointer-events: none; }
+    .ward-map-centre-marker:focus circle, .ward-map-centre-marker:hover circle { fill: #873426; stroke: #ffe4a8; stroke-width: 3; }
+    .ward-map-controls { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 16px 0; }
+    .ward-map-controls .btn[aria-pressed="true"] { color: #fff; background: var(--green); border-color: var(--green); }
     .ward-map-list { display: grid; align-content: start; gap: 7px; }
     .ward-map-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 11px; border: 1px solid var(--line); border-radius: 9px; background: #fff; }
     .ward-map-row-name { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; }
     .ward-map-row-dot { width: 9px; height: 9px; flex: 0 0 auto; border-radius: 50%; background: var(--green); }
     .ward-map-row-count { color: var(--green); font-size: 13px; font-weight: 850; white-space: nowrap; }
+    .ward-map-centre-list { max-height: 620px; overflow: auto; }
+    .ward-map-centre-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 7px 10px; padding: 10px; border: 1px solid var(--line); border-radius: 9px; background: #fff; }
+    .ward-map-centre-row strong { display: block; overflow-wrap: anywhere; font-size: 12px; }
+    .ward-map-centre-row small { display: block; margin-top: 3px; color: var(--muted); font-size: 10px; }
+    .ward-map-centre-row .btn { grid-row: span 2; }
+    .ward-map-summary { padding: 10px 11px; border-radius: 9px; color: var(--green-dark); background: var(--mint); font-size: 12px; font-weight: 750; }
+    .map-location-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; }
+    .map-location-actions a { color: var(--green); font-size: 12px; font-weight: 750; }
     .ward-map-attribution { margin: 0; padding: 0 17px 15px; color: var(--muted); font-size: 10px; }
     .ward-map-attribution a { color: var(--green); }
     .panel { overflow: hidden; margin-bottom: 16px; }
@@ -370,6 +384,7 @@
       .ward-map-layout { grid-template-columns: 1fr; }
       .ward-map-canvas { min-height: 360px; }
       .ward-map-canvas svg { height: min(62vh, 500px); min-height: 340px; }
+      .ward-map-centre-list { max-height: 420px; }
       .panel-body { padding: 14px; }
       .mobile-nav {
         position: fixed; inset: auto 0 0; z-index: 5; display: grid; grid-template-columns: repeat(3, 1fr);
@@ -458,6 +473,46 @@
         Githabai: { x: 247.6, y: 562.3, path: 'M333.5,544.0 L336.2,539.9 L333.9,535.6 L333.5,524.3 L330.7,520.3 L330.3,506.9 L327.3,504.9 L325.3,492.1 L319.3,495.3 L313.5,495.3 L311.0,483.3 L302.0,477.6 L250.9,508.1 L246.2,482.9 L240.9,479.2 L250.9,471.9 L240.2,461.0 L205.8,478.6 L167.9,500.4 L182.4,536.7 L222.0,707.0 L231.0,700.7 L238.0,677.9 L247.1,669.8 L255.5,666.2 L255.4,657.4 L275.8,636.3 L313.1,560.6 L321.6,549.8 L333.5,544.0 Z' },
         Magumu: { x: 256.1, y: 741.4, path: 'M275.8,636.3 L255.4,657.4 L255.5,666.2 L247.1,669.8 L238.0,677.9 L231.0,700.7 L222.0,707.0 L226.7,724.7 L213.8,743.6 L216.1,772.1 L204.3,814.5 L199.9,830.9 L216.5,862.2 L241.7,836.2 L260.4,805.1 L281.6,785.1 L292.6,762.7 L279.2,735.8 L274.0,702.3 L326.6,704.2 L326.7,686.6 L310.1,649.7 L304.5,645.4 L280.9,655.0 L275.8,636.3 Z' }
       };
+      const wardMapProjection = { west: 36.4451, north: -0.4194, scale: 1650, x: 35, y: 25 };
+      function mapPointForCoordinates(latitude, longitude, wardName) {
+        const shape = wardMapShapes[wardName];
+        const lat = Number(latitude);
+        const lng = Number(longitude);
+        if (!shape || !Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+        const x = wardMapProjection.x + (lng - wardMapProjection.west) * wardMapProjection.scale;
+        const y = wardMapProjection.y + (wardMapProjection.north - lat) * wardMapProjection.scale;
+        const values = shape.path.match(/-?\d+(?:\.\d+)?/g)?.map(Number) || [];
+        if (values.length < 6) return null;
+        let inside = false;
+        for (let i = 0, j = values.length / 2 - 1; i < values.length / 2; j = i++) {
+          const xi = values[i * 2], yi = values[i * 2 + 1];
+          const xj = values[j * 2], yj = values[j * 2 + 1];
+          const crosses = (yi > y) !== (yj > y) &&
+            x < (xj - xi) * (y - yi) / ((yj - yi) || Number.EPSILON) + xi;
+          if (crosses) inside = !inside;
+        }
+        return inside ? { x, y } : null;
+      }
+      function parseMapCoordinates(value) {
+        const text = String(value || '').trim();
+        const patterns = [
+          /^(-?\d{1,2}(?:\.\d+)?)\s*,\s*(-?\d{1,3}(?:\.\d+)?)$/,
+          /@(-?\d{1,2}(?:\.\d+)?),\s*(-?\d{1,3}(?:\.\d+)?)/,
+          /!3d(-?\d{1,2}(?:\.\d+)?)!4d(-?\d{1,3}(?:\.\d+)?)/,
+          /[?&](?:q|query|ll)=(-?\d{1,2}(?:\.\d+)?)(?:%2C|,)(-?\d{1,3}(?:\.\d+)?)/i
+        ];
+        for (const pattern of patterns) {
+          const match = text.match(pattern);
+          if (match) return { latitude: Number(match[1]), longitude: Number(match[2]) };
+        }
+        return null;
+      }
+      function googleMapsSearchUrl(station) {
+        const query = mapPointForCoordinates(station.latitude, station.longitude, station.ward)
+          ? `${station.latitude},${station.longitude}`
+          : `${station.name}, ${station.ward} Ward, Kinangop, Kenya`;
+        return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
+      }
       const seedPollingCentres = [
         ['Gathara', 'MWITEITHIA PRIMARY SCHOOL.', 2926, 5],
         ['Gathara', 'KAROROHA PRIMARY SCHOOL.', 1755, 3],
@@ -605,6 +660,7 @@
       let activeStationId = '';
       let memberDraftStationId = '';
       let memberDraftStationNumber = 0;
+      let wardMapLayer = 'wards';
       let currentUser = null;
       let authMode = 'login';
       let authFeedback = '';
@@ -1146,7 +1202,13 @@
 
       function wardMapPanel() {
         const mapWards = visibleWards();
-        const markers = mapWards.map(ward => {
+        const stations = visibleStations().slice().sort((a, b) =>
+          a.ward.localeCompare(b.ward) || a.name.localeCompare(b.name)
+        );
+        const locatedStations = stations.filter(station =>
+          mapPointForCoordinates(station.latitude, station.longitude, station.ward)
+        );
+        const wardMarkers = mapWards.map(ward => {
           const shape = wardMapShapes[ward.name];
           const memberCount = countWardMembers(ward.name);
           return `<path class="ward-map-shape" d="${shape.path}"><title>${escapeHtml(ward.name)} ward</title></path>
@@ -1158,18 +1220,51 @@
               <title>${escapeHtml(ward.name)}: ${memberCount} members</title>
             </g>`;
         }).join('');
+        const wardShapes = mapWards.map(ward => {
+          const shape = wardMapShapes[ward.name];
+          return `<path class="ward-map-shape" d="${shape.path}"><title>${escapeHtml(ward.name)} ward</title></path>`;
+        }).join('');
+        const centreMarkers = locatedStations.map(station => {
+          const point = mapPointForCoordinates(station.latitude, station.longitude, station.ward);
+          const memberCount = stationMembers(station).length;
+          const count = Array.from({ length: Number(station.stationCount) || 1 }, (_, index) =>
+            `Polling station ${index + 1}: ${stationAssignedMembers(station, index + 1).length}`
+          ).join(', ');
+          const title = `${station.name} (${station.ward}): ${memberCount} members. ${count}`;
+          return `<g class="ward-map-centre-marker" data-open-station="${escapeHtml(station.id)}" tabindex="0" role="button" aria-label="${escapeHtml(title)}">
+            <title>${escapeHtml(title)}</title>
+            <circle cx="${point.x.toFixed(1)}" cy="${point.y.toFixed(1)}" r="10"></circle>
+            <text x="${point.x.toFixed(1)}" y="${(point.y + 3).toFixed(1)}">${memberCount}</text>
+          </g>`;
+        }).join('');
         const wardRows = mapWards.map(ward => `
           <div class="ward-map-row"><span class="ward-map-row-name"><span class="ward-map-row-dot" aria-hidden="true"></span>${escapeHtml(ward.name)}</span><span class="ward-map-row-count">${countWardMembers(ward.name).toLocaleString()} members</span></div>`
         ).join('');
+        const stationRows = stations.map(station => {
+          const mapped = Boolean(mapPointForCoordinates(station.latitude, station.longitude, station.ward));
+          const memberCount = stationMembers(station).length;
+          const status = mapped ? 'Location saved' : (station.latitude != null || station.longitude != null ? 'Pin needs review' : 'Not mapped');
+          return `<div class="ward-map-centre-row">
+            <div><strong>${escapeHtml(station.name)}</strong><small>${escapeHtml(station.ward)} · ${status} · ${memberCount} member${memberCount === 1 ? '' : 's'}</small></div>
+            <div class="row"><a href="${googleMapsSearchUrl(station)}" target="_blank" rel="noopener noreferrer">Maps ↗</a><button class="btn secondary" type="button" data-open-station="${escapeHtml(station.id)}">${mapped ? 'Details' : 'Set pin'}</button></div>
+          </div>`;
+        }).join('');
+        const centreLayer = wardMapLayer === 'centres';
         return `<section class="panel ward-map-panel">
-          <div class="panel-title"><h2>Kinangop ward member map</h2><p>Each dot shows the current registered member count for that ward.</p></div>
+          <div class="panel-title"><h2>${centreLayer ? 'Kinangop polling centre map' : 'Kinangop ward member map'}</h2><p>${centreLayer ? 'Each centre pin shows its assigned-member total. Select a pin for numbered polling-station counts.' : 'Each dot shows the current registered member count for that ward.'}</p></div>
+          <div class="ward-map-controls" role="group" aria-label="Map layer">
+            <button class="btn secondary" type="button" data-ward-map-layer="wards" aria-pressed="${!centreLayer}">Ward totals</button>
+            <button class="btn secondary" type="button" data-ward-map-layer="centres" aria-pressed="${centreLayer}">Polling centres (${locatedStations.length}/${stations.length} mapped)</button>
+          </div>
           <div class="ward-map-layout">
             <div class="ward-map-canvas"><svg viewBox="0 0 560 900" role="img" aria-labelledby="wardMapTitle wardMapDescription">
-              <title id="wardMapTitle">Kinangop ward boundaries and member counts</title>
-              <desc id="wardMapDescription">A map of the eight Kinangop wards. Each circular marker shows the number of registered members in that ward.</desc>
-              ${markers}
-            </svg></div>
-            <div class="ward-map-list" aria-label="Member counts by ward">${wardRows}</div>
+              <title id="wardMapTitle">${centreLayer ? 'Kinangop polling centres' : 'Kinangop ward boundaries and member counts'}</title>
+              <desc id="wardMapDescription">${centreLayer ? `${locatedStations.length} mapped polling centres. Each pin shows its assigned-member count.` : 'A map of the eight Kinangop wards. Each circular marker shows the number of registered members in that ward.'}</desc>
+              ${centreLayer ? `${wardShapes}${centreMarkers}` : wardMarkers}
+            </svg>${centreLayer && !locatedStations.length ? '<p class="empty-inline">No polling centre pins yet. An administrator can open a centre, find it in Google Maps, and save its coordinates.</p>' : ''}</div>
+            ${centreLayer
+              ? `<div class="ward-map-list ward-map-centre-list" aria-label="Polling centres"><div class="ward-map-summary">${locatedStations.length} of ${stations.length} centres mapped · ${stations.reduce((total, station) => total + stationMembers(station).length, 0)} assigned members</div>${stationRows || '<div class="empty">No polling centres in this area yet.</div>'}</div>`
+              : `<div class="ward-map-list" aria-label="Member counts by ward">${wardRows}</div>`}
           </div>
           <p class="ward-map-attribution">Ward boundaries: <a href="https://www.geoboundaries.org/" target="_blank" rel="noopener noreferrer">geoBoundaries</a>, Kenya ADM3 (2020), licensed CC BY 4.0; source: <a href="https://github.com/benaboki/Kenya-County-Assembly-Boundaries" target="_blank" rel="noopener noreferrer">Kenya County Assembly Boundaries</a>.</p>
         </section>`;
@@ -1236,6 +1331,13 @@
               <div class="field"><label for="memberRecruiter">Primary recruiter</label><select id="memberRecruiter" name="recruitedBy"><option value="">None — mark as main member</option>${recruiterChoices.map(member => `<option value="${escapeHtml(member.id)}">${escapeHtml(member.name)} · ${escapeHtml(member.ward)} · ${escapeHtml(primaryPhone(member) || 'No phone')}</option>`).join('')}</select><span class="hint">Choose any existing Kinangop member. Multiple main members are allowed in each ward.</span></div>
               <div class="field"><label for="memberStation">Polling centre</label><select id="memberStation" name="station"><option value="">Not assigned</option>${stationChoices.map(station => `<option value="${escapeHtml(station.name)}"${station.name === initialStationName ? ' selected' : ''}>${escapeHtml(station.name)}</option>`).join('')}</select></div>
               <div class="field"><label for="memberStationNumber">Polling station number</label><select id="memberStationNumber" name="stationNumber"${selectedStation ? '' : ' disabled'}><option value="">Choose a centre first</option>${selectedStation ? stationNumbers.map(number => `<option value="${number}"${number === preselectedStationNumber ? ' selected' : ''}>Polling station ${number}</option>`).join('') : ''}</select></div>
+              <div class="field full" id="memberMapLocationField"${selectedStation ? '' : ' hidden'}>
+                <label for="memberMapLocation">Polling centre map location</label>
+                <div class="map-location-actions"><a id="memberGoogleMapsLink" href="${selectedStation ? googleMapsSearchUrl(selectedStation) : '#'}" target="_blank" rel="noopener noreferrer">Find this centre in Google Maps ↗</a></div>
+                ${currentUser.isAdmin
+                  ? `<input id="memberMapLocation" name="mapLocation" data-station-id="${escapeHtml(selectedStation?.id || '')}" value="${selectedStation && mapPointForCoordinates(selectedStation.latitude, selectedStation.longitude, selectedStation.ward) ? escapeHtml(`${selectedStation.latitude}, ${selectedStation.longitude}`) : ''}" maxlength="1000" placeholder="Paste coordinates or a Google Maps URL with coordinates"><span class="hint">The location is saved once on this polling centre and shared by its assigned members. Enter latitude, longitude or paste a full Google Maps URL containing coordinates; shortened share links do not include readable coordinates.</span>`
+                  : `<span class="hint" id="memberMapLocationStatus">Centre pin: ${selectedStation?.latitude != null && selectedStation?.longitude != null ? escapeHtml(`${selectedStation.latitude}, ${selectedStation.longitude}`) : 'not set'}. Ask an administrator to set or change it.</span>`}
+              </div>
               <label class="field full consent"><input type="checkbox" name="consent"><span>I have permission to record this person's details and contact them.</span></label>
             </div>
             <div class="form-actions"><button class="btn" type="submit">Add member</button></div>
@@ -1313,13 +1415,31 @@
         ).join('');
       }
 
-      function stationAssignedMembers(station, stationNumber) {
+      function stationMembers(station) {
         return visibleMembers().filter(member => {
           const matchesCentre = member.stationId
             ? member.stationId === station.id
             : member.ward === station.ward && normalize(member.station) === normalize(station.name);
-          return matchesCentre && Number(member.stationNumber) === stationNumber;
+          return matchesCentre;
         }).sort((a, b) => a.name.localeCompare(b.name));
+      }
+
+      function stationAssignedMembers(station, stationNumber) {
+        return stationMembers(station).filter(member => Number(member.stationNumber) === stationNumber);
+      }
+
+      function stationLocationPanel(station) {
+        const hasCoordinates = station.latitude != null && station.longitude != null;
+        const coordinates = hasCoordinates ? `${station.latitude}, ${station.longitude}` : '';
+        return `<section class="panel">
+          <div class="panel-title"><h2>Polling centre map location</h2><p>One saved pin is shared by this centre's polling stations and assigned members.</p></div>
+          <div class="panel-body">
+            <div class="map-location-actions"><a href="${googleMapsSearchUrl(station)}" target="_blank" rel="noopener noreferrer">Open ${escapeHtml(station.name)} in Google Maps ↗</a><span class="hint">Current pin: ${hasCoordinates ? escapeHtml(coordinates) : 'not set'}</span></div>
+            ${currentUser.isAdmin
+              ? `<form id="stationLocationForm"><input type="hidden" name="stationId" value="${escapeHtml(station.id)}"><div class="field"><label for="stationMapLocation">Coordinates or full Google Maps URL</label><input id="stationMapLocation" name="mapLocation" value="${escapeHtml(coordinates)}" maxlength="1000" placeholder="Latitude, longitude (for example -0.60, 36.57)"></div><span class="hint">Paste coordinates or a full Maps URL containing @latitude,longitude or !3d/!4d coordinates. Shortened share URLs cannot be read here. The pin must be inside ${escapeHtml(station.ward)} ward.</span><div class="form-actions"><button class="btn" type="submit">Save centre pin</button></div></form>`
+              : '<p class="hint">Only an administrator can save or change a polling centre pin.</p>'}
+          </div>
+        </section>`;
       }
 
       function stationDetailPage(station) {
@@ -1344,7 +1464,8 @@
           (member.stationId === station.id || (!member.stationId && member.ward === station.ward && normalize(member.station) === normalize(station.name)))
         );
         return `<div class="welcome"><div><div class="eyebrow">${escapeHtml(station.ward)} ward · polling centre</div><h2>${escapeHtml(station.name)}</h2><p>${(Number(station.voters) || 0).toLocaleString()} registered voters across ${stationCount} polling station${stationCount === 1 ? '' : 's'}.</p></div><button class="btn secondary" type="button" data-back-stations>← Back to polling centres</button></div>
-          <div class="stats"><article class="stat"><div class="stat-top">Registered voters</div><strong>${(Number(station.voters) || 0).toLocaleString()}</strong></article><article class="stat"><div class="stat-top">Polling stations</div><strong>${stationCount}</strong></article><article class="stat"><div class="stat-top">Coordinators</div><strong>${(station.coordinators || []).length}</strong></article><article class="stat"><div class="stat-top">Assigned members</div><strong>${visibleMembers().filter(member => member.stationId === station.id || (!member.stationId && member.ward === station.ward && normalize(member.station) === normalize(station.name))).length}</strong></article></div>
+          <div class="stats"><article class="stat"><div class="stat-top">Registered voters</div><strong>${(Number(station.voters) || 0).toLocaleString()}</strong></article><article class="stat"><div class="stat-top">Polling stations</div><strong>${stationCount}</strong></article><article class="stat"><div class="stat-top">Coordinators</div><strong>${(station.coordinators || []).length}</strong></article><article class="stat"><div class="stat-top">Assigned members</div><strong>${stationMembers(station).length}</strong></article></div>
+          ${stationLocationPanel(station)}
           <div class="section-head"><div><h2>Manage each polling station</h2><p>Add coordinators and assign members separately for each polling station at this centre.</p></div></div>
           <div class="station-slot-grid">${slotCards}</div>
           ${unnumberedMembers.length ? `<section class="panel"><div class="panel-title"><h2>Members without a polling station number</h2><p>These existing records are assigned to the centre but not to a numbered polling station.</p></div><div class="station-member-list">${unnumberedMembers.map(member => `<div class="station-member-row"><div><strong>${escapeHtml(member.name)}</strong><small>${escapeHtml(primaryPhone(member))}</small></div><button class="btn danger" type="button" data-delete-member="${escapeHtml(member.id)}">Remove</button></div>`).join('')}</div></section>` : ''}`;
@@ -1982,6 +2103,41 @@
         if (station && Array.from({ length: count }, (_, index) => String(index + 1)).includes(previous)) {
           numberSelect.value = previous;
         }
+        updateMemberMapPicker();
+      }
+
+      function updateMemberMapPicker() {
+        const field = document.getElementById('memberMapLocationField');
+        if (!field) return;
+        const ward = document.getElementById('memberWard').value;
+        const stationName = document.getElementById('memberStation').value;
+        const station = data.stations.find(item =>
+          item.constituency === 'Kinangop' && item.ward === ward && item.name === stationName
+        );
+        field.hidden = !station;
+        const link = document.getElementById('memberGoogleMapsLink');
+        if (link) {
+          link.href = station ? googleMapsSearchUrl(station) : '#';
+          link.textContent = station?.latitude != null && station?.longitude != null
+            ? 'Open saved centre location in Google Maps ↗'
+            : 'Find this centre in Google Maps ↗';
+        }
+        const input = document.getElementById('memberMapLocation');
+        if (input) {
+          if (!station) {
+            input.value = '';
+            input.dataset.stationId = '';
+          } else if (input.dataset.stationId !== String(station.id)) {
+            input.value = mapPointForCoordinates(station.latitude, station.longitude, station.ward)
+              ? `${station.latitude}, ${station.longitude}` : '';
+            input.dataset.stationId = String(station.id);
+          }
+        }
+        const status = document.getElementById('memberMapLocationStatus');
+        if (status) {
+          status.textContent = `Centre pin: ${station?.latitude != null && station?.longitude != null
+            ? `${station.latitude}, ${station.longitude}` : 'not set'}. Ask an administrator to set or change it.`;
+        }
       }
 
       function updateSubmissionStations() {
@@ -2083,6 +2239,23 @@
           notify('Choose a polling centre before assigning a polling station number.', true);
           return;
         }
+        const mapLocation = String(fields.get('mapLocation') || '').trim();
+        let mapCoordinates = null;
+        if (mapLocation) {
+          if (!stationRecord) {
+            notify('Choose a polling centre before setting its map location.', true);
+            return;
+          }
+          mapCoordinates = parseMapCoordinates(mapLocation);
+          if (!mapCoordinates) {
+            notify('Enter latitude, longitude or a full Google Maps URL containing readable coordinates.', true);
+            return;
+          }
+          if (!mapPointForCoordinates(mapCoordinates.latitude, mapCoordinates.longitude, ward.name)) {
+            notify(`The map pin must be inside ${ward.name} ward. Check the selected centre and coordinates.`, true);
+            return;
+          }
+        }
         if (!fields.get('consent')) {
           notify('Confirm permission to record this person before adding them.', true);
           return;
@@ -2100,6 +2273,12 @@
           recruitedBy: recruiter ? String(recruiter.id) : '',
           createdAt: new Date().toISOString()
         };
+        const previousLatitude = stationRecord?.latitude;
+        const previousLongitude = stationRecord?.longitude;
+        if (mapCoordinates && stationRecord) {
+          stationRecord.latitude = mapCoordinates.latitude;
+          stationRecord.longitude = mapCoordinates.longitude;
+        }
         data.members.push(member);
         if (await save()) {
           const returnToStationId = memberDraftStationId;
@@ -2109,10 +2288,47 @@
             activeStationId = returnToStationId;
             currentSection = 'stations';
           }
-          notify('Member added.');
+          notify(mapCoordinates ? 'Member added and polling centre pin saved.' : 'Member added.');
           render();
         } else {
           data.members = data.members.filter(item => item.id !== member.id);
+          if (mapCoordinates && stationRecord) {
+            if (previousLatitude === undefined) delete stationRecord.latitude;
+            else stationRecord.latitude = previousLatitude;
+            if (previousLongitude === undefined) delete stationRecord.longitude;
+            else stationRecord.longitude = previousLongitude;
+          }
+        }
+      }
+
+      async function saveStationLocation(form) {
+        if (!currentUser?.isAdmin) {
+          notify('Only an administrator can save a polling centre pin.', true);
+          return;
+        }
+        const fields = new FormData(form);
+        const station = data.stations.find(item => String(item.id) === String(fields.get('stationId')));
+        const coordinates = parseMapCoordinates(fields.get('mapLocation'));
+        if (!station || !coordinates) {
+          notify('Enter latitude, longitude or a full Google Maps URL containing readable coordinates.', true);
+          return;
+        }
+        if (!mapPointForCoordinates(coordinates.latitude, coordinates.longitude, station.ward)) {
+          notify(`The map pin must be inside ${station.ward} ward. Check the coordinates or selected centre.`, true);
+          return;
+        }
+        const previousLatitude = station.latitude;
+        const previousLongitude = station.longitude;
+        station.latitude = coordinates.latitude;
+        station.longitude = coordinates.longitude;
+        if (await save()) {
+          notify('Polling centre pin saved.');
+          render();
+        } else {
+          if (previousLatitude === undefined) delete station.latitude;
+          else station.latitude = previousLatitude;
+          if (previousLongitude === undefined) delete station.longitude;
+          else station.longitude = previousLongitude;
         }
       }
 
@@ -2458,6 +2674,12 @@
           logOut();
           return;
         }
+        const mapLayerButton = event.target.closest('[data-ward-map-layer]');
+        if (mapLayerButton) {
+          wardMapLayer = mapLayerButton.dataset.wardMapLayer === 'centres' ? 'centres' : 'wards';
+          render();
+          return;
+        }
         if (event.target.closest('[data-copy-invite]')) {
           if (!revealedInviteCode) return;
           try {
@@ -2769,6 +2991,12 @@
         if (event.target.id === 'memberForm') {
           event.preventDefault();
           addMember(event.target);
+          return;
+        }
+        if (event.target.id === 'stationLocationForm') {
+          event.preventDefault();
+          saveStationLocation(event.target);
+          return;
         }
         if (event.target.id === 'submissionForm') {
           event.preventDefault();
@@ -2842,6 +3070,12 @@
       window.addEventListener('beforeprint', showPrivacyGuard);
       window.addEventListener('afterprint', hidePrivacyGuard);
       document.addEventListener('keydown', event => {
+        const mapMarker = event.target.closest?.('.ward-map-centre-marker');
+        if (mapMarker && (event.key === 'Enter' || event.key === ' ')) {
+          event.preventDefault();
+          mapMarker.click();
+          return;
+        }
         const key = event.key.toLowerCase();
         const captureShortcut = event.key === 'PrintScreen' ||
           event.ctrlKey && event.shiftKey && key === 's' ||
