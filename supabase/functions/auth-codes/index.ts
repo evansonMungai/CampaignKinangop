@@ -106,6 +106,8 @@ function inviteRecord(row: Record<string, unknown>) {
     id: row.id,
     username: row.username,
     displayName: row.display_name,
+    memberId: row.member_id,
+    ward: row.ward,
     role: row.role,
     createdAt: row.created_at,
     expiresAt: new Date(String(row.expires_at)).getTime(),
@@ -119,6 +121,8 @@ function profileRecord(row: Record<string, unknown>) {
     id: row.id,
     username: row.username,
     displayName: row.display_name,
+    memberId: row.member_id,
+    ward: row.ward,
     scope: row.scope,
     role: row.role,
     isAdmin: row.role === "admin",
@@ -176,7 +180,7 @@ async function handleAction(request: Request, body: Record<string, unknown>) {
   if (action === "redeem_invite") {
     const codeHash = await hashCode(body.code);
     const { data: invite, error } = await supabase.from("invitation_codes")
-      .select("id, username, display_name, role, expires_at, used_at, revoked_at")
+      .select("id, username, display_name, member_id, ward, role, expires_at, used_at, revoked_at")
       .eq("code_hash", codeHash)
       .maybeSingle();
     if (error) throw new HttpError(500, "Could not check the onboarding code.");
@@ -190,6 +194,8 @@ async function handleAction(request: Request, body: Record<string, unknown>) {
       id: user.id,
       username: invite.username,
       display_name: invite.display_name,
+      member_id: invite.member_id,
+      ward: invite.ward,
       role: invite.role,
       status: "pending",
       scope: "Kinangop",
@@ -248,10 +254,32 @@ async function handleAction(request: Request, body: Record<string, unknown>) {
 
   if (action === "create_invite") {
     const username = validateUsername(body.username);
-    const displayName = String(body.displayName ?? "").trim();
+    const memberId = String(body.memberId ?? "").trim();
+    const ward = String(body.ward ?? "").trim();
+    let displayName = String(body.displayName ?? "").trim();
     const role = String(body.role ?? "");
-    if (!displayName || displayName.length > 100 || !["staff", "agent"].includes(role)) {
-      throw new HttpError(400, "Enter a name and choose a valid account type.");
+    const validWards = [
+      "Engineer", "Gathara", "North Kinangop", "Murungaru",
+      "Njabini/Kiburu", "Nyakio", "Githabai", "Magumu",
+    ];
+    if (!validWards.includes(ward) || !["staff", "agent"].includes(role)) {
+      throw new HttpError(400, "Choose a valid Kinangop ward and account type.");
+    }
+    if (memberId) {
+      const { data: campaign, error: campaignError } = await supabase.from("campaign_state")
+        .select("payload")
+        .eq("singleton", true)
+        .single();
+      if (campaignError) throw new HttpError(500, "Could not verify the linked member.");
+      const members = Array.isArray(campaign.payload?.members) ? campaign.payload.members as Record<string, unknown>[] : [];
+      const member = members.find(item => String(item.id) === memberId);
+      if (!member || member.constituency !== "Kinangop" || member.ward !== ward) {
+        throw new HttpError(400, "Choose an existing member from the selected Kinangop ward.");
+      }
+      displayName = String(member.name ?? "").trim();
+    }
+    if (!displayName || displayName.length > 100) {
+      throw new HttpError(400, "Enter a valid user name.");
     }
 
     const { data: existingProfile, error: profileError } = await supabase.from("profiles")
@@ -279,12 +307,14 @@ async function handleAction(request: Request, body: Record<string, unknown>) {
       .insert({
         username,
         display_name: displayName,
+        member_id: memberId || null,
+        ward,
         role,
         code_hash: codeHash,
         created_by: admin.id,
         expires_at: expiresAt,
       })
-      .select("id, username, display_name, role, created_at, expires_at, used_at, revoked_at")
+      .select("id, username, display_name, member_id, ward, role, created_at, expires_at, used_at, revoked_at")
       .single();
     if (error) throw new HttpError(500, "Could not create the onboarding code.");
     return { code, invite: inviteRecord(invite) };
@@ -328,10 +358,10 @@ async function handleAction(request: Request, body: Record<string, unknown>) {
   if (action === "list_access") {
     const [{ data: profiles, error: profilesError }, { data: invites, error: invitesError }] = await Promise.all([
       supabase.from("profiles")
-        .select("id, username, display_name, role, status, scope, created_at")
+        .select("id, username, display_name, member_id, ward, role, status, scope, created_at")
         .order("created_at", { ascending: true }),
       supabase.from("invitation_codes")
-        .select("id, username, display_name, role, created_at, expires_at, used_at, revoked_at")
+        .select("id, username, display_name, member_id, ward, role, created_at, expires_at, used_at, revoked_at")
         .order("created_at", { ascending: false }),
     ]);
     if (profilesError || invitesError) throw new HttpError(500, "Could not load account access.");
