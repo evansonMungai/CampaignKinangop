@@ -20,7 +20,7 @@ The configured project is `zopbzscgfajlwalpliad`. The SQL migrations are applied
 
 Before creating the first administrator, set a private `ADMIN_BOOTSTRAP_CODE` Edge Function secret in Supabase. Use a high-entropy value of at least 32 characters and do not commit or publish it. The first account setup screen requires this code. If it has not been set, bootstrap will fail; secret values must be entered directly in the Supabase dashboard.
 
-The administrator creates one-time onboarding codes for staff and agents. Codes expire after 24 hours; users set their password during redemption and need administrator approval before signing in. Administrators can approve/disable users, revoke invitations, and issue one-hour password reset codes. Users are logged out after 5 minutes without activity.
+The administrator creates one-time onboarding codes for staff and agents. Invites can be linked to an existing member and a Kinangop ward; linked member details are shown in user access. Codes expire after 24 hours; users set their password during redemption and need administrator approval before signing in. Administrators can approve/disable users, revoke invitations, and issue one-hour password reset codes. Users are logged out after 5 minutes without activity.
 
 Campaign state is shared across devices and uses revision checks to report concurrent edits instead of silently overwriting them. Field agents can submit member records for review; only administrators can approve or reject those submissions. The app blurs on window focus changes and warns on supported screenshot shortcuts, but a web page cannot block operating-system screenshots.
 

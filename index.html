@@ -260,6 +260,7 @@
     th { color: var(--muted); background: #fafbfa; font-size: 10px; text-transform: uppercase; letter-spacing: .55px; }
     tbody tr:last-child td { border-bottom: 0; }
     td.subtle { color: var(--muted); }
+    .account-login { display: block; margin-top: 3px; color: var(--muted); font-size: 11px; }
     .empty { padding: 25px 16px; color: var(--muted); text-align: center; font-size: 13px; }
     .notice { margin-bottom: 16px; padding: 12px 14px; border: 1px solid #c9dfd1; border-radius: 9px; color: var(--green-dark); background: #edf7f0; font-size: 13px; }
     .notice.error { border-color: #ebcbc7; color: var(--red); background: #fff4f2; }
@@ -1442,14 +1443,25 @@
 
       function accessPage() {
         const accounts = authData.accounts.slice().sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+        const memberOptions = visibleMembers().slice().sort((a, b) =>
+          a.ward.localeCompare(b.ward) || a.name.localeCompare(b.name)
+        );
+        const availableWards = wards.filter(ward => ward.constituency === 'Kinangop');
+        const memberSummary = memberId => {
+          const member = memberOptions.find(item => String(item.id) === String(memberId || ''));
+          return member
+            ? `<strong>${escapeHtml(member.name)}</strong><small class="account-login">${escapeHtml(member.ward)} · ${escapeHtml(primaryPhone(member) || 'No phone')}</small>`
+            : 'No member linked';
+        };
         const accountRows = accounts.map(account => {
           const action = account.isAdmin ? '' : `${account.status === 'active'
             ? `<button class="btn danger" type="button" data-user-action="disable" data-user-id="${escapeHtml(account.id)}">Disable</button>`
             : `<button class="btn secondary" type="button" data-user-action="approve" data-user-id="${escapeHtml(account.id)}">${account.status === 'pending' ? 'Approve login' : 'Reactivate'}</button>`}
             <button class="btn secondary" type="button" data-reset-user="${escapeHtml(account.id)}">Reset password</button>`;
-          return `<tr><td><strong>${escapeHtml(account.displayName)}</strong><small>${escapeHtml(account.username)}</small></td>
+          return `<tr><td><strong>${escapeHtml(account.displayName)}</strong><small class="account-login">Login: ${escapeHtml(account.username)}</small></td>
+            <td>${memberSummary(account.memberId)}</td>
             <td>${escapeHtml(account.isAdmin ? 'Administrator' : account.role === 'agent' ? 'Field agent' : 'Campaign user')}</td>
-            <td>Kinangop</td>
+            <td>Kinangop</td><td>${escapeHtml(account.ward || '—')}</td>
             <td><span class="access-status">${escapeHtml(accountStatus(account))}</span></td>
             <td>${escapeHtml(formatAccessDate(account.createdAt))}</td><td>${action || (account.isAdmin ? 'Owner' : '')}</td></tr>`;
         }).join('');
@@ -1458,8 +1470,9 @@
           const status = invite.revokedAt ? 'Revoked' : invite.usedAt
             ? `Used · ${associated ? accountStatus(associated) : 'account created'}`
             : invite.expiresAt <= Date.now() ? 'Expired' : 'Ready to use';
-          return `<tr><td>${escapeHtml(invite.displayName)}<small>${escapeHtml(invite.username)}</small></td>
-            <td>Kinangop</td><td>${escapeHtml(status)}</td>
+          return `<tr><td><strong>${escapeHtml(invite.displayName)}</strong><small class="account-login">Login: ${escapeHtml(invite.username)}</small></td>
+            <td>${memberSummary(invite.memberId)}</td>
+            <td>Kinangop</td><td>${escapeHtml(invite.ward || '—')}</td><td>${escapeHtml(status)}</td>
             <td>${escapeHtml(formatAccessDate(invite.expiresAt))}</td>
             <td>${invite.usedAt || invite.revokedAt ? '' : `<button class="btn danger" type="button" data-revoke-invite="${escapeHtml(invite.id)}">Revoke</button>`}</td></tr>`;
         }).join('');
@@ -1478,11 +1491,13 @@
         </div>` : '';
         return `<div class="welcome"><div><div class="eyebrow">Administrator</div><h2>User access</h2><p>Issue one-time onboarding codes, then approve new accounts before they can sign in.</p></div></div>
           <section class="panel">
-            <div class="panel-title"><h2>Invite a user</h2><p>Codes expire after 24 hours and can only be redeemed once. The user creates their password during onboarding.</p></div>
+            <div class="panel-title"><h2>Invite a user</h2><p>Optionally link an existing member; their name and ward will appear with their account. Codes expire after 24 hours and can only be redeemed once.</p></div>
             <form class="panel-body" id="inviteForm">
               <div class="form-grid">
+                <div class="field full"><label for="inviteMember">Link to an existing member (optional)</label><select id="inviteMember" name="memberId"><option value="">No linked member</option>${memberOptions.map(member => `<option value="${escapeHtml(member.id)}">${escapeHtml(member.name)} · ${escapeHtml(member.ward)} · ${escapeHtml(primaryPhone(member) || 'No phone')}</option>`).join('')}</select><span class="hint">Members added on the Members page will appear here.</span></div>
                 <div class="field"><label for="inviteName">User's name *</label><input id="inviteName" name="name" required maxlength="100"></div>
                 <div class="field"><label for="inviteUsername">Login username or email *</label><input id="inviteUsername" name="username" required maxlength="100" autocomplete="off"></div>
+                <div class="field"><label for="inviteWard">Ward access *</label><select id="inviteWard" name="ward" required><option value="">Choose ward</option>${availableWards.map(ward => `<option value="${escapeHtml(ward.name)}">${escapeHtml(ward.name)}</option>`).join('')}</select></div>
                 <div class="field"><label for="inviteRole">Account type *</label><select id="inviteRole" name="role"><option value="staff">Campaign user</option><option value="agent">Field agent (submits for approval)</option></select></div>
                 <div class="field"><label for="inviteScope">Constituency access</label><select id="inviteScope" name="scope" disabled><option value="Kinangop">Kinangop Constituency</option></select></div>
               </div>
@@ -1492,10 +1507,10 @@
           </section>
           <section class="panel"><div class="panel-title"><h2>Account approvals</h2><p>Only active accounts can log in. Approving or disabling takes effect the next time the user signs in. Reset codes expire after 1 hour.</p></div>
             ${resetCodeCard}
-            ${accountRows ? `<div class="table-wrap"><table><thead><tr><th>User</th><th>Account type</th><th>Constituency</th><th>Status</th><th>Created</th><th>Action</th></tr></thead><tbody>${accountRows}</tbody></table></div>` : '<div class="empty">No accounts yet.</div>'}
+            ${accountRows ? `<div class="table-wrap"><table><thead><tr><th>User / login</th><th>Linked member</th><th>Account type</th><th>Constituency</th><th>Ward</th><th>Status</th><th>Created</th><th>Action</th></tr></thead><tbody>${accountRows}</tbody></table></div>` : '<div class="empty">No accounts yet.</div>'}
           </section>
           <section class="panel"><div class="panel-title"><h2>Onboarding codes</h2><p>Codes are stored as hashes; the original code cannot be viewed again after this screen.</p></div>
-            ${inviteRows ? `<div class="table-wrap"><table><thead><tr><th>Invited user</th><th>Constituency</th><th>Status</th><th>Expires</th><th>Action</th></tr></thead><tbody>${inviteRows}</tbody></table></div>` : '<div class="empty">No onboarding codes issued.</div>'}
+            ${inviteRows ? `<div class="table-wrap"><table><thead><tr><th>Invited user / login</th><th>Linked member</th><th>Constituency</th><th>Ward</th><th>Status</th><th>Expires</th><th>Action</th></tr></thead><tbody>${inviteRows}</tbody></table></div>` : '<div class="empty">No onboarding codes issued.</div>'}
           </section>`;
       }
 
@@ -1738,11 +1753,17 @@
           return;
         }
         const fields = new FormData(form);
-        const displayName = String(fields.get('name') || '').trim();
+        const memberId = String(fields.get('memberId') || '').trim();
+        const linkedMember = memberId
+          ? visibleMembers().find(member => String(member.id) === memberId)
+          : null;
+        const displayName = String(linkedMember?.name || fields.get('name') || '').trim();
         const username = normalize(fields.get('username'));
         const role = String(fields.get('role') || '');
-        if (!displayName || !/^[a-z0-9._-]{3,50}$/.test(username) || !['agent', 'staff'].includes(role)) {
-          notify('Enter a name, valid username, and account type.', true);
+        const ward = linkedMember?.ward || String(fields.get('ward') || '');
+        if (!displayName || !wards.some(item => item.name === ward && item.constituency === 'Kinangop') ||
+          (memberId && !linkedMember) || !/^[a-z0-9._-]{3,50}$/.test(username) || !['agent', 'staff'].includes(role)) {
+          notify('Choose a valid Kinangop ward and enter a name, valid username, and account type.', true);
           return;
         }
         if (authData.accounts.some(account => normalize(account.username) === username) ||
@@ -1751,7 +1772,7 @@
           return;
         }
         try {
-          const result = await callAuthAction('create_invite', { username, displayName, role });
+          const result = await callAuthAction('create_invite', { username, displayName, role, ward, memberId });
           revealedInviteCode = result.code;
           revealedInviteId = result.invite.id;
           revealedResetCode = '';
@@ -2318,6 +2339,17 @@
         if (event.target.id === 'scopeSelect') {
           scope = 'Kinangop';
           render();
+        }
+        if (event.target.id === 'inviteMember') {
+          const member = visibleMembers().find(item => String(item.id) === event.target.value);
+          const nameInput = document.getElementById('inviteName');
+          const wardSelect = document.getElementById('inviteWard');
+          if (!nameInput || !wardSelect) return;
+          nameInput.value = member?.name || '';
+          nameInput.readOnly = Boolean(member);
+          if (member) wardSelect.value = member.ward;
+          wardSelect.disabled = Boolean(member);
+          return;
         }
         if (event.target.id === 'memberConstituency') updateMemberWards();
         if (event.target.id === 'memberWard') updateMemberStations();
