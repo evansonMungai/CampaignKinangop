@@ -594,6 +594,7 @@
       let activeEventId = '';
       let inviteSearch = '';
       let inviteDraft = '';
+      let includeAllEventWards = false;
       let searchQuery = '';
       const selectedInvitees = new Set();
       const authData = { accounts: [], invites: [] };
@@ -685,7 +686,7 @@
       });
       const eventAudience = event => visibleMembers().filter(member =>
         member.constituency === event.constituency &&
-        (!event.ward || member.ward === event.ward)
+        (!event.ward || includeAllEventWards || member.ward === event.ward)
       );
       const makeId = () => crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
       async function callAuthAction(action, values = {}) {
@@ -997,6 +998,7 @@
         selectedInvitees.clear();
         inviteDraft = '';
         inviteSearch = '';
+        includeAllEventWards = false;
         revealedInviteCode = '';
         revealedInviteId = '';
         revealedResetCode = '';
@@ -1388,7 +1390,9 @@
             <input type="checkbox" data-invitee="${escapeHtml(member.id)}"${selectedInvitees.has(member.id) ? ' checked' : ''}${canInvite ? '' : ' disabled'}>
             <span><strong>${escapeHtml(member.name)}</strong><small>${escapeHtml(member.ward)} · ${phoneLabels ? escapeHtml(phoneLabels) : 'No phone number'}${canInvite ? '' : ' · <span class="unavailable">Cannot invite without a valid phone number</span>'}</small></span>
           </label>`;
-        }).join('') : '<div class="empty">No members match this event and search.</div>';
+        }).join('') : `<div class="empty">${event.ward && !includeAllEventWards && !normalize(inviteSearch)
+          ? `No members are assigned to ${escapeHtml(event.ward)} ward yet. Include all wards to invite members from elsewhere in Kinangop.`
+          : 'No members match this search in the current event audience.'}</div>`;
       }
 
       function invitationPanel(event) {
@@ -1396,11 +1400,15 @@
         const selected = selectedEventMembers(event);
         const draft = inviteDraft || invitationMessage(event);
         const smsHref = smsLinkFor(event, selected, draft);
+        const audienceScope = event.ward
+          ? (includeAllEventWards ? `All wards · event ward: ${event.ward}` : `${event.ward} ward`)
+          : 'All wards';
         return `<section class="panel" id="invitePanel">
-          <div class="panel-title"><h2>Invite members · ${escapeHtml(event.title)}</h2><p>${escapeHtml(formatEventDate(event))} · ${escapeHtml(event.venue)} · ${candidates.length} members in this event audience</p></div>
+          <div class="panel-title"><h2>Invite members · ${escapeHtml(event.title)}</h2><p>${escapeHtml(formatEventDate(event))} · ${escapeHtml(event.venue)} · ${escapeHtml(audienceScope)} · ${candidates.length} members in this event audience</p></div>
           <div class="panel-body">
             <div class="invite-toolbar">
               <input class="search" id="inviteSearch" type="search" placeholder="Search members or phone" value="${escapeHtml(inviteSearch)}" aria-label="Search event invitees">
+              ${event.ward ? `<button class="btn secondary" type="button" data-toggle-invite-wards>${includeAllEventWards ? `Limit to ${escapeHtml(event.ward)}` : 'Show all Kinangop wards'}</button>` : ''}
               <button class="btn secondary" type="button" data-select-invitees="all">Select all shown</button>
               <button class="btn secondary" type="button" data-select-invitees="none">Clear selection</button>
               <span class="invite-summary" id="inviteSummary">${selected.length} selected</span>
@@ -2502,12 +2510,18 @@
             activeEventId = scheduledEvent.id;
             selectedInvitees.clear();
             inviteSearch = '';
+            includeAllEventWards = false;
             inviteDraft = invitationMessage(scheduledEvent);
             currentSection = 'events';
             notificationOpen = false;
             render();
             document.getElementById('invitePanel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
           }
+          return;
+        }
+        if (event.target.closest('[data-toggle-invite-wards]')) {
+          includeAllEventWards = !includeAllEventWards;
+          render();
           return;
         }
         const selectInvitees = event.target.closest('[data-select-invitees]');
