@@ -711,7 +711,6 @@
         notify('Saved data could not be read. New changes can still be saved.', true);
       }
       function seedMissingPollingCentres() {
-        if (data.stationSeedVersion >= 1) return;
         seedPollingCentres.forEach(seed => {
           const existing = data.stations.find(station =>
             station.constituency === seed.constituency && normalize(station.ward) === normalize(seed.ward) &&
@@ -719,6 +718,7 @@
           );
           if (!existing) {
             data.stations.push({ ...seed, coordinators: [] });
+            stationSeedChanged = true;
             return;
           }
           if (!Number.isSafeInteger(existing.stationCount) || existing.stationCount < 1) {
@@ -729,7 +729,6 @@
           }
         });
         data.stationSeedVersion = 1;
-        stationSeedChanged = true;
       }
       seedMissingPollingCentres();
 
