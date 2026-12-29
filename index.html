@@ -661,6 +661,7 @@
       let memberDraftStationId = '';
       let memberDraftStationNumber = 0;
       let wardMapLayer = 'wards';
+      let editingAccountId = '';
       let currentUser = null;
       let authMode = 'login';
       let authFeedback = '';
@@ -761,6 +762,32 @@
         const compact = String(phone || '').replace(/[\s().-]/g, '');
         return /^\+?\d{7,15}$/.test(compact);
       };
+      const permissionLabels = {
+        overview: 'Wards / Overview',
+        search: 'Search',
+        members: 'Members',
+        stations: 'Polling stations',
+        events: 'Diary / Events',
+        statistics: 'Statistics',
+        growth: 'Growth',
+        submissions: 'Submissions',
+        access: 'User access',
+        settings: 'Settings',
+        agent: 'Agent portal'
+      };
+      const defaultPermissionsForRole = role => role === 'agent'
+        ? ['agent']
+        : role === 'staff'
+          ? ['overview', 'search', 'members', 'stations', 'events', 'statistics', 'growth', 'settings']
+          : [];
+      function allowedSectionsForUser(user) {
+        if (!user) return [];
+        if (user.isAdmin || user.role === 'admin') return sections.map(section => section.id);
+        const permissions = Array.isArray(user.pagePermissions)
+          ? user.pagePermissions
+          : defaultPermissionsForRole(user.role);
+        return sections.map(section => section.id).filter(id => permissions.includes(id));
+      }
       const eventStart = event => new Date(`${event.date}T${event.time || '23:59'}`).getTime();
       const eventDateIsFuture = event => Number.isFinite(eventStart(event)) && eventStart(event) >= Date.now();
       const eventStatus = event => ['upcoming', 'held', 'closed'].includes(event.status)
@@ -1120,19 +1147,17 @@
 
       function renderNavigation() {
         const agentSection = { id: 'agent', label: 'Agent portal', icon: '♙' };
-        const availableSections = currentUser.role === 'agent'
-          ? [agentSection]
-          : sections.filter(section =>
-            !['submissions', 'access'].includes(section.id) || currentUser.isAdmin
-          );
+        const allowedIds = allowedSectionsForUser(currentUser);
+        const availableSections = allowedIds.map(id =>
+          id === 'agent' ? agentSection : sections.find(section => section.id === id)
+        ).filter(Boolean);
         const html = availableSections.map(section =>
           `<button class="nav-item${currentSection === section.id ? ' active' : ''}" data-section="${section.id}" aria-current="${currentSection === section.id ? 'page' : 'false'}"><span class="nav-icon" aria-hidden="true">${section.icon}</span><span>${section.label}</span></button>`
         ).join('');
         document.getElementById('sideNav').innerHTML = html;
         const mobileNav = document.getElementById('mobileNav');
-        const mobileSections = currentUser.role === 'agent'
-          ? [agentSection]
-          : [
+        const mobileSections = [
+            availableSections.find(section => section.id === 'agent'),
             availableSections.find(section => section.id === 'overview'),
             availableSections.find(section => section.id === 'members'),
             availableSections.find(section => section.id === 'search'),
@@ -1148,16 +1173,16 @@
           ? 'ADMIN · KINANGOP'
           : currentUser.role === 'agent' ? 'FIELD AGENT · KINANGOP' : 'CAMPAIGN USER · KINANGOP';
         document.getElementById('profileAvatar').textContent = String(currentUser.displayName || 'U').trim().slice(0, 1).toUpperCase();
-        document.getElementById('globalSearchRow').hidden = currentUser.role === 'agent';
-        document.getElementById('notificationArea').hidden = currentUser.role === 'agent';
+        document.getElementById('globalSearchRow').hidden = !allowedIds.includes('search');
+        document.getElementById('notificationArea').hidden = !allowedIds.includes('events');
         document.getElementById('globalSearchInput').value = searchQuery;
-        const shortcuts = currentUser.role === 'agent' ? [] : [
+        const shortcuts = [
           { id: 'stations', label: 'Polling stations', icon: '▦' },
           { id: 'members', label: 'People', icon: '♙' },
           ...(currentUser.isAdmin ? [{ id: 'submissions', label: 'Submissions', icon: '☷' }] : []),
           ...(currentUser.isAdmin ? [{ id: 'access', label: 'User access', icon: '⚿' }] : []),
           { id: 'settings', label: 'Settings', icon: '⚙' }
-        ];
+        ].filter(item => allowedIds.includes(item.id));
         document.getElementById('headerShortcuts').innerHTML = shortcuts.map(item =>
           `<button class="header-shortcut${item.id === 'settings' && currentUser.isAdmin ? ' admin-settings-shortcut' : ''}" type="button" data-go="${item.id}" aria-label="${item.label}" title="${item.label}">${item.icon}${item.id === 'submissions' && pendingSubmissionCount() ? `<span class="shortcut-badge">${pendingSubmissionCount()}</span>` : ''}</button>`
         ).join('');
@@ -1660,12 +1685,14 @@
             ? `<button class="btn danger" type="button" data-user-action="disable" data-user-id="${escapeHtml(account.id)}">Disable</button>`
             : `<button class="btn secondary" type="button" data-user-action="approve" data-user-id="${escapeHtml(account.id)}">${account.status === 'pending' ? 'Approve login' : 'Reactivate'}</button>`}
             <button class="btn secondary" type="button" data-reset-user="${escapeHtml(account.id)}">Reset password</button>`;
+          const edit = account.isAdmin ? '' : `<button class="btn secondary" type="button" data-edit-account="${escapeHtml(account.id)}">Edit</button>`;
           return `<tr><td><strong>${escapeHtml(account.displayName)}</strong><small class="account-login">Login: ${escapeHtml(account.username)}</small></td>
             <td>${memberSummary(account.memberId)}</td>
             <td>${escapeHtml(account.isAdmin ? 'Administrator' : account.role === 'agent' ? 'Field agent' : 'Campaign user')}</td>
-            <td>Kinangop</td><td>${escapeHtml(account.ward || '—')}</td>
+            <td>Kinangop</td><td>${escapeHtml(account.ward || '—')}</td><td>${escapeHtml(account.phone || '—')}</td>
+            <td>${escapeHtml(account.stationId ? data.stations.find(station => station.id === account.stationId)?.name || 'Centre saved' : '—')}</td>
             <td><span class="access-status">${escapeHtml(accountStatus(account))}</span></td>
-            <td>${escapeHtml(formatAccessDate(account.createdAt))}</td><td>${action || (account.isAdmin ? 'Owner' : '')}</td></tr>`;
+            <td>${escapeHtml(formatAccessDate(account.createdAt))}</td><td>${edit}${action || (account.isAdmin ? 'Owner' : '')}</td></tr>`;
         }).join('');
         const inviteRows = authData.invites.slice().sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(invite => {
           const associated = authData.accounts.find(account => account.id === invite.accountId);
@@ -1691,6 +1718,8 @@
           <small>This code is shown only now and expires after 1 hour.</small>
           <div class="row"><button class="btn secondary" type="button" data-copy-reset>Copy code</button><button class="btn secondary" type="button" data-dismiss-reset-code>Dismiss</button></div>
         </div>` : '';
+        const editAccount = accounts.find(account => account.id === editingAccountId && !account.isAdmin);
+        const editAccountPanel = editAccount ? accountEditPanel(editAccount) : '';
         return `<div class="welcome"><div><div class="eyebrow">Administrator</div><h2>User access</h2><p>Issue one-time onboarding codes, then approve new accounts before they can sign in.</p></div></div>
           <section class="panel">
             <div class="panel-title"><h2>Invite a user</h2><p>Optionally link an existing member; their name and ward will appear with their account. Codes expire after 24 hours and can only be redeemed once.</p></div>
@@ -1709,11 +1738,32 @@
           </section>
           <section class="panel"><div class="panel-title"><h2>Account approvals</h2><p>Only active accounts can log in. Approving or disabling takes effect the next time the user signs in. Reset codes expire after 1 hour.</p></div>
             ${resetCodeCard}
-            ${accountRows ? `<div class="table-wrap"><table><thead><tr><th>User / login</th><th>Linked member</th><th>Account type</th><th>Constituency</th><th>Ward</th><th>Status</th><th>Created</th><th>Action</th></tr></thead><tbody>${accountRows}</tbody></table></div>` : '<div class="empty">No accounts yet.</div>'}
+            ${accountRows ? `<div class="table-wrap"><table><thead><tr><th>User / login</th><th>Linked member</th><th>Account type</th><th>Constituency</th><th>Ward</th><th>Phone</th><th>Polling centre</th><th>Status</th><th>Created</th><th>Action</th></tr></thead><tbody>${accountRows}</tbody></table></div>` : '<div class="empty">No accounts yet.</div>'}
           </section>
+          ${editAccountPanel}
           <section class="panel"><div class="panel-title"><h2>Onboarding codes</h2><p>Codes are stored as hashes; the original code cannot be viewed again after this screen.</p></div>
             ${inviteRows ? `<div class="table-wrap"><table><thead><tr><th>Invited user / login</th><th>Linked member</th><th>Constituency</th><th>Ward</th><th>Status</th><th>Expires</th><th>Action</th></tr></thead><tbody>${inviteRows}</tbody></table></div>` : '<div class="empty">No onboarding codes issued.</div>'}
           </section>`;
+      }
+
+      function accountEditPanel(account) {
+        const stationChoices = data.stations.filter(station =>
+          station.constituency === 'Kinangop' && station.ward === (account.ward || '')
+        );
+        const selectedStation = stationChoices.find(station => station.id === account.stationId);
+        const stationCount = Number(selectedStation?.stationCount) || 1;
+        const permissionOptions = Object.entries(permissionLabels).map(([id, label]) =>
+          `<label class="field consent"><input type="checkbox" name="pagePermission" value="${id}"${(account.pagePermissions || []).includes(id) ? ' checked' : ''}><span>${escapeHtml(label)}</span></label>`
+        ).join('');
+        return `<section class="panel"><div class="panel-title"><h2>Edit ${escapeHtml(account.displayName)}</h2><p>Update account details and choose which app pages this user can view. Page rights take effect on the user's next sign-in or refresh.</p></div>
+          <form class="panel-body" id="accountEditForm"><input type="hidden" name="profileId" value="${escapeHtml(account.id)}"><div class="form-grid">
+            <div class="field"><label for="accountDisplayName">User name *</label><input id="accountDisplayName" name="displayName" required maxlength="100" value="${escapeHtml(account.displayName)}"></div>
+            <div class="field"><label for="accountPhone">Telephone number</label><input id="accountPhone" name="phone" type="tel" maxlength="25" value="${escapeHtml(account.phone || '')}" placeholder="e.g. 0712345678"></div>
+            <div class="field"><label for="accountWard">Assigned ward *</label><select id="accountWard" name="ward" required>${wards.filter(ward => ward.constituency === 'Kinangop').map(ward => `<option value="${escapeHtml(ward.name)}"${ward.name === account.ward ? ' selected' : ''}>${escapeHtml(ward.name)}</option>`).join('')}</select></div>
+            <div class="field"><label for="accountStation">Polling centre</label><select id="accountStation" name="stationId"><option value="">Not assigned</option>${stationChoices.map(station => `<option value="${escapeHtml(station.id)}"${station.id === account.stationId ? ' selected' : ''}>${escapeHtml(station.name)}</option>`).join('')}</select></div>
+            <div class="field"><label for="accountStationNumber">Polling station number</label><select id="accountStationNumber" name="stationNumber"${selectedStation ? '' : ' disabled'}><option value="">Choose a centre first</option>${selectedStation ? Array.from({ length: stationCount }, (_, index) => index + 1).map(number => `<option value="${number}"${number === Number(account.stationNumber) ? ' selected' : ''}>Polling station ${number}</option>`).join('') : ''}</select></div>
+            <div class="field full"><label>Pages this user can view</label><div class="form-grid">${permissionOptions}</div><span class="hint">Administrators always retain all pages. A field agent can be granted regular pages in addition to Agent portal.</span></div>
+          </div><div class="form-actions"><button class="btn" type="submit">Save user details</button><button class="btn secondary" type="button" data-cancel-account-edit>Cancel</button></div></form></section>`;
       }
 
       function searchPage() {
@@ -1991,6 +2041,60 @@
           notify('Only an administrator can change account access.', true);
           return;
         }
+
+        async function saveUserDetails(form) {
+          if (!currentUser?.isAdmin) {
+            notify('Only an administrator can edit user details.', true);
+            return;
+          }
+          const fields = new FormData(form);
+          const profileId = String(fields.get('profileId') || '');
+          const displayName = String(fields.get('displayName') || '').trim();
+          const phone = String(fields.get('phone') || '').trim();
+          const ward = String(fields.get('ward') || '');
+          const stationId = String(fields.get('stationId') || '');
+          const stationNumber = fields.get('stationNumber') ? Number(fields.get('stationNumber')) : 0;
+          const pagePermissions = fields.getAll('pagePermission').map(String);
+          const station = stationId
+            ? data.stations.find(item => item.id === stationId && item.constituency === 'Kinangop' && item.ward === ward)
+            : null;
+          if (!displayName || displayName.length > 100 || !wards.some(item => item.name === ward && item.constituency === 'Kinangop')) {
+            notify('Enter a valid user name and Kinangop ward.', true);
+            return;
+          }
+          if (phone && !validPhone(phone)) {
+            notify('Enter a valid telephone number.', true);
+            return;
+          }
+          if (stationId && (!station || !Number.isSafeInteger(stationNumber) || stationNumber < 1 ||
+            stationNumber > (Number(station.stationCount) || 1))) {
+            notify('Choose a valid polling station number at the selected centre.', true);
+            return;
+          }
+          if (!stationId && stationNumber) {
+            notify('Choose a polling centre before assigning a polling station number.', true);
+            return;
+          }
+          try {
+            await callAuthAction('update_user_details', {
+              profileId, displayName, phone, ward, stationId, stationNumber, pagePermissions
+            });
+            await refreshAccess();
+            if (currentUser.id === profileId) {
+              currentUser.displayName = displayName;
+              currentUser.phone = phone;
+              currentUser.ward = ward;
+              currentUser.stationId = stationId;
+              currentUser.stationNumber = stationNumber;
+              currentUser.pagePermissions = pagePermissions;
+            }
+            editingAccountId = '';
+            render();
+            notify('User details and page rights saved.');
+          } catch (error) {
+            notify(error instanceof Error ? error.message : 'Could not save user details.', true);
+          }
+        }
         const account = authData.accounts.find(item => item.id === id && !item.isAdmin);
         if (!account || !['active', 'disabled'].includes(status)) {
           notify('That account cannot be changed.', true);
@@ -2048,11 +2152,12 @@
           renderAuth();
           return;
         }
-        const allowedSections = currentUser.role === 'agent'
-          ? ['agent']
-          : sections.filter(section => !['submissions', 'access'].includes(section.id) || currentUser.isAdmin)
-            .map(section => section.id);
-        if (!allowedSections.includes(currentSection)) currentSection = currentUser.role === 'agent' ? 'agent' : 'overview';
+        const allowedSections = allowedSectionsForUser(currentUser);
+        if (!allowedSections.includes(currentSection)) {
+          currentSection = allowedSections.includes('overview') ? 'overview'
+            : allowedSections.includes('agent') ? 'agent'
+              : allowedSections[0] || 'settings';
+        }
         document.getElementById('authGate').hidden = true;
         document.getElementById('appShell').hidden = false;
         renderScope();
@@ -2102,6 +2207,40 @@
           : '<option value="">Choose a centre first</option>';
         if (station && Array.from({ length: count }, (_, index) => String(index + 1)).includes(previous)) {
           numberSelect.value = previous;
+        }
+
+        function updateAccountStations() {
+          const ward = document.getElementById('accountWard').value;
+          const stationSelect = document.getElementById('accountStation');
+          const previous = stationSelect.value;
+          const options = data.stations.filter(station =>
+            station.constituency === 'Kinangop' && station.ward === ward
+          );
+          stationSelect.innerHTML = `<option value="">Not assigned</option>${options.map(station =>
+            `<option value="${escapeHtml(station.id)}">${escapeHtml(station.name)}</option>`
+          ).join('')}`;
+          if (options.some(station => station.id === previous)) stationSelect.value = previous;
+          updateAccountStationNumbers();
+        }
+
+        function updateAccountStationNumbers() {
+          const ward = document.getElementById('accountWard').value;
+          const stationId = document.getElementById('accountStation').value;
+          const numberSelect = document.getElementById('accountStationNumber');
+          const previous = numberSelect.value;
+          const station = data.stations.find(item =>
+            item.id === stationId && item.constituency === 'Kinangop' && item.ward === ward
+          );
+          const count = Number(station?.stationCount) || 1;
+          numberSelect.disabled = !station;
+          numberSelect.innerHTML = station
+            ? `<option value="">Choose a station number</option>${Array.from({ length: count }, (_, index) => index + 1).map(number =>
+              `<option value="${number}">Polling station ${number}</option>`
+            ).join('')}`
+            : '<option value="">Choose a centre first</option>';
+          if (station && Array.from({ length: count }, (_, index) => String(index + 1)).includes(previous)) {
+            numberSelect.value = previous;
+          }
         }
         updateMemberMapPicker();
       }
@@ -2651,6 +2790,8 @@
         if (event.target.id === 'memberConstituency') updateMemberWards();
         if (event.target.id === 'memberWard') updateMemberStations();
         if (event.target.id === 'memberStation') updateMemberStationNumbers();
+        if (event.target.id === 'accountWard') updateAccountStations();
+        if (event.target.id === 'accountStation') updateAccountStationNumbers();
         if (event.target.id === 'stationConstituency') updateStationWards();
         if (event.target.id === 'eventConstituency') updateEventWards();
         if (event.target.id === 'submissionWard') updateSubmissionStations();
@@ -2755,6 +2896,17 @@
         const resetUser = event.target.closest('[data-reset-user]');
         if (resetUser) {
           createPasswordResetCode(resetUser.dataset.resetUser);
+          return;
+        }
+        const editAccount = event.target.closest('[data-edit-account]');
+        if (editAccount) {
+          editingAccountId = editAccount.dataset.editAccount;
+          render();
+          return;
+        }
+        if (event.target.closest('[data-cancel-account-edit]')) {
+          editingAccountId = '';
+          render();
           return;
         }
         const approveSubmission = event.target.closest('[data-approve-submission]');
@@ -2991,6 +3143,11 @@
         if (event.target.id === 'memberForm') {
           event.preventDefault();
           addMember(event.target);
+          return;
+        }
+        if (event.target.id === 'accountEditForm') {
+          event.preventDefault();
+          saveUserDetails(event.target);
           return;
         }
         if (event.target.id === 'stationLocationForm') {
