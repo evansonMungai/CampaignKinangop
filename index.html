@@ -1751,7 +1751,7 @@
           String(member.id) === String(account.memberId || '')
         );
         const editableWard = account.ward || linkedMember?.ward || 'Engineer';
-        const editablePhone = account.phone || primaryPhone(linkedMember);
+        const editablePhone = account.phone || (linkedMember ? primaryPhone(linkedMember) : '');
         const linkedStation = linkedMember?.stationId
           ? data.stations.find(station => station.id === linkedMember.stationId)
           : data.stations.find(station =>
