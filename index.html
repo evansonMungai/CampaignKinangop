@@ -2242,39 +2242,6 @@
             : 'Find this centre in Google Maps ↗';
         }
 
-        function updateAccountStations() {
-          const ward = document.getElementById('accountWard').value;
-          const stationSelect = document.getElementById('accountStation');
-          const previous = stationSelect.value;
-          const options = data.stations.filter(station =>
-            station.constituency === 'Kinangop' && station.ward === ward
-          );
-          stationSelect.innerHTML = `<option value="">Not assigned</option>${options.map(station =>
-            `<option value="${escapeHtml(station.id)}">${escapeHtml(station.name)}</option>`
-          ).join('')}`;
-          if (options.some(station => station.id === previous)) stationSelect.value = previous;
-          updateAccountStationNumbers();
-        }
-
-        function updateAccountStationNumbers() {
-          const ward = document.getElementById('accountWard').value;
-          const stationId = document.getElementById('accountStation').value;
-          const numberSelect = document.getElementById('accountStationNumber');
-          const previous = numberSelect.value;
-          const station = data.stations.find(item =>
-            item.id === stationId && item.constituency === 'Kinangop' && item.ward === ward
-          );
-          const count = Number(station?.stationCount) || 1;
-          numberSelect.disabled = !station;
-          numberSelect.innerHTML = station
-            ? `<option value="">Choose a station number</option>${Array.from({ length: count }, (_, index) => index + 1).map(number =>
-              `<option value="${number}">Polling station ${number}</option>`
-            ).join('')}`
-            : '<option value="">Choose a centre first</option>';
-          if (station && Array.from({ length: count }, (_, index) => String(index + 1)).includes(previous)) {
-            numberSelect.value = previous;
-          }
-        }
         const input = document.getElementById('memberMapLocation');
         if (input) {
           if (!station) {
@@ -2290,6 +2257,40 @@
         if (status) {
           status.textContent = `Centre pin: ${station?.latitude != null && station?.longitude != null
             ? `${station.latitude}, ${station.longitude}` : 'not set'}. Ask an administrator to set or change it.`;
+        }
+      }
+
+      function updateAccountStations() {
+        const ward = document.getElementById('accountWard').value;
+        const stationSelect = document.getElementById('accountStation');
+        const previous = stationSelect.value;
+        const options = data.stations.filter(station =>
+          station.constituency === 'Kinangop' && station.ward === ward
+        );
+        stationSelect.innerHTML = `<option value="">Not assigned</option>${options.map(station =>
+          `<option value="${escapeHtml(station.id)}">${escapeHtml(station.name)}</option>`
+        ).join('')}`;
+        if (options.some(station => station.id === previous)) stationSelect.value = previous;
+        updateAccountStationNumbers();
+      }
+
+      function updateAccountStationNumbers() {
+        const ward = document.getElementById('accountWard').value;
+        const stationId = document.getElementById('accountStation').value;
+        const numberSelect = document.getElementById('accountStationNumber');
+        const previous = numberSelect.value;
+        const station = data.stations.find(item =>
+          item.id === stationId && item.constituency === 'Kinangop' && item.ward === ward
+        );
+        const count = Number(station?.stationCount) || 1;
+        numberSelect.disabled = !station;
+        numberSelect.innerHTML = station
+          ? `<option value="">Choose a station number</option>${Array.from({ length: count }, (_, index) => index + 1).map(number =>
+            `<option value="${number}">Polling station ${number}</option>`
+          ).join('')}`
+          : '<option value="">Choose a centre first</option>';
+        if (station && Array.from({ length: count }, (_, index) => String(index + 1)).includes(previous)) {
+          numberSelect.value = previous;
         }
       }
 
