@@ -1747,21 +1747,35 @@
       }
 
       function accountEditPanel(account) {
-        const stationChoices = data.stations.filter(station =>
-          station.constituency === 'Kinangop' && station.ward === (account.ward || '')
+        const linkedMember = visibleMembers().find(member =>
+          String(member.id) === String(account.memberId || '')
         );
-        const selectedStation = stationChoices.find(station => station.id === account.stationId);
+        const editableWard = account.ward || linkedMember?.ward || 'Engineer';
+        const editablePhone = account.phone || primaryPhone(linkedMember);
+        const linkedStation = linkedMember?.stationId
+          ? data.stations.find(station => station.id === linkedMember.stationId)
+          : data.stations.find(station =>
+            station.constituency === 'Kinangop' &&
+            station.ward === editableWard &&
+            normalize(station.name) === normalize(linkedMember?.station)
+          );
+        const editableStationId = account.stationId || linkedMember?.stationId || linkedStation?.id || '';
+        const editableStationNumber = Number(account.stationNumber) || Number(linkedMember?.stationNumber) || 0;
+        const stationChoices = data.stations.filter(station =>
+          station.constituency === 'Kinangop' && station.ward === editableWard
+        );
+        const selectedStation = stationChoices.find(station => station.id === editableStationId);
         const stationCount = Number(selectedStation?.stationCount) || 1;
         const permissionOptions = Object.entries(permissionLabels).map(([id, label]) =>
           `<label class="field consent"><input type="checkbox" name="pagePermission" value="${id}"${(account.pagePermissions || []).includes(id) ? ' checked' : ''}><span>${escapeHtml(label)}</span></label>`
         ).join('');
         return `<section class="panel"><div class="panel-title"><h2>Edit ${escapeHtml(account.displayName)}</h2><p>Update account details and choose which app pages this user can view. Page rights take effect on the user's next sign-in or refresh.</p></div>
           <form class="panel-body" id="accountEditForm"><input type="hidden" name="profileId" value="${escapeHtml(account.id)}"><div class="form-grid">
-            <div class="field"><label for="accountDisplayName">User name *</label><input id="accountDisplayName" name="displayName" required maxlength="100" value="${escapeHtml(account.displayName)}"></div>
-            <div class="field"><label for="accountPhone">Telephone number</label><input id="accountPhone" name="phone" type="tel" maxlength="25" value="${escapeHtml(account.phone || '')}" placeholder="e.g. 0712345678"></div>
-            <div class="field"><label for="accountWard">Assigned ward *</label><select id="accountWard" name="ward" required>${wards.filter(ward => ward.constituency === 'Kinangop').map(ward => `<option value="${escapeHtml(ward.name)}"${ward.name === account.ward ? ' selected' : ''}>${escapeHtml(ward.name)}</option>`).join('')}</select></div>
-            <div class="field"><label for="accountStation">Polling centre</label><select id="accountStation" name="stationId"><option value="">Not assigned</option>${stationChoices.map(station => `<option value="${escapeHtml(station.id)}"${station.id === account.stationId ? ' selected' : ''}>${escapeHtml(station.name)}</option>`).join('')}</select></div>
-            <div class="field"><label for="accountStationNumber">Polling station number</label><select id="accountStationNumber" name="stationNumber"${selectedStation ? '' : ' disabled'}><option value="">Choose a centre first</option>${selectedStation ? Array.from({ length: stationCount }, (_, index) => index + 1).map(number => `<option value="${number}"${number === Number(account.stationNumber) ? ' selected' : ''}>Polling station ${number}</option>`).join('') : ''}</select></div>
+            <div class="field"><label for="accountDisplayName">User name *</label><input id="accountDisplayName" name="displayName" required maxlength="100" value="${escapeHtml(account.displayName || linkedMember?.name || '')}"></div>
+            <div class="field"><label for="accountPhone">Telephone number</label><input id="accountPhone" name="phone" type="tel" maxlength="25" value="${escapeHtml(editablePhone || '')}" placeholder="e.g. 0712345678"><span class="hint">${linkedMember && !account.phone ? 'Previously recorded on the linked member. Edit it here to update the account.' : 'Current account telephone number.'}</span></div>
+            <div class="field"><label for="accountWard">Assigned ward *</label><select id="accountWard" name="ward" required>${wards.filter(ward => ward.constituency === 'Kinangop').map(ward => `<option value="${escapeHtml(ward.name)}"${ward.name === editableWard ? ' selected' : ''}>${escapeHtml(ward.name)}</option>`).join('')}</select></div>
+            <div class="field"><label for="accountStation">Polling centre</label><select id="accountStation" name="stationId"><option value="">Not assigned</option>${stationChoices.map(station => `<option value="${escapeHtml(station.id)}"${station.id === editableStationId ? ' selected' : ''}>${escapeHtml(station.name)}</option>`).join('')}</select><span class="hint">${linkedMember && !account.stationId ? 'Previously recorded on the linked member. Choose or change the centre here.' : 'Choose a centre in the selected ward.'}</span></div>
+            <div class="field"><label for="accountStationNumber">Polling station number</label><select id="accountStationNumber" name="stationNumber"${selectedStation ? '' : ' disabled'}><option value="">Choose a centre first</option>${selectedStation ? Array.from({ length: stationCount }, (_, index) => index + 1).map(number => `<option value="${number}"${number === editableStationNumber ? ' selected' : ''}>Polling station ${number}</option>`).join('') : ''}</select></div>
             <div class="field full"><label>Pages this user can view</label><div class="form-grid">${permissionOptions}</div><span class="hint">Administrators always retain all pages. A field agent can be granted regular pages in addition to Agent portal.</span></div>
           </div><div class="form-actions"><button class="btn" type="submit">Save user details</button><button class="btn secondary" type="button" data-cancel-account-edit>Cancel</button></div></form></section>`;
       }
@@ -2209,6 +2223,26 @@
           numberSelect.value = previous;
         }
 
+        updateMemberMapPicker();
+      }
+
+      function updateMemberMapPicker() {
+        const field = document.getElementById('memberMapLocationField');
+        if (!field) return;
+        const ward = document.getElementById('memberWard').value;
+        const stationName = document.getElementById('memberStation').value;
+        const station = data.stations.find(item =>
+          item.constituency === 'Kinangop' && item.ward === ward && item.name === stationName
+        );
+        field.hidden = !station;
+        const link = document.getElementById('memberGoogleMapsLink');
+        if (link) {
+          link.href = station ? googleMapsSearchUrl(station) : '#';
+          link.textContent = station?.latitude != null && station?.longitude != null
+            ? 'Open saved centre location in Google Maps ↗'
+            : 'Find this centre in Google Maps ↗';
+        }
+
         function updateAccountStations() {
           const ward = document.getElementById('accountWard').value;
           const stationSelect = document.getElementById('accountStation');
@@ -2241,25 +2275,6 @@
           if (station && Array.from({ length: count }, (_, index) => String(index + 1)).includes(previous)) {
             numberSelect.value = previous;
           }
-        }
-        updateMemberMapPicker();
-      }
-
-      function updateMemberMapPicker() {
-        const field = document.getElementById('memberMapLocationField');
-        if (!field) return;
-        const ward = document.getElementById('memberWard').value;
-        const stationName = document.getElementById('memberStation').value;
-        const station = data.stations.find(item =>
-          item.constituency === 'Kinangop' && item.ward === ward && item.name === stationName
-        );
-        field.hidden = !station;
-        const link = document.getElementById('memberGoogleMapsLink');
-        if (link) {
-          link.href = station ? googleMapsSearchUrl(station) : '#';
-          link.textContent = station?.latitude != null && station?.longitude != null
-            ? 'Open saved centre location in Google Maps ↗'
-            : 'Find this centre in Google Maps ↗';
         }
         const input = document.getElementById('memberMapLocation');
         if (input) {
