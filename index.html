@@ -181,6 +181,8 @@
       border: 1px solid var(--line); border-radius: 13px; background: var(--card);
     }
     .stat { min-height: 112px; padding: 17px; }
+    .stat-link { width: 100%; color: inherit; text-align: left; font: inherit; cursor: pointer; transition: border-color .15s ease, background .15s ease; }
+    .stat-link:hover, .stat-link:focus-visible { border-color: #9dbdad; background: #f7fbf8; }
     .stat-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--muted); font-size: 12px; font-weight: 650; }
     .stat-icon { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 9px; color: var(--green); background: var(--mint); font-size: 16px; }
     .stat strong { display: block; margin-top: 9px; font-size: 28px; letter-spacing: -.7px; }
@@ -235,6 +237,8 @@
     .ward-card strong { display: block; font-size: 12px; }
     .ward-card small { color: var(--muted); font-size: 11px; }
     .ward-total { color: var(--green); font-size: 13px; font-weight: 800; }
+    .ward-total-button { border: 0; padding: 3px 0; background: transparent; cursor: pointer; text-align: right; font: inherit; }
+    .ward-total-button:hover, .ward-total-button:focus-visible { color: var(--green-dark); text-decoration: underline; }
     .ward-map-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(210px, .68fr); gap: 18px; padding: 16px; }
     .ward-map-canvas { display: grid; place-items: center; min-height: 430px; border-radius: 11px; background: #f5f8f5; }
     .ward-map-canvas svg { width: auto; max-width: 100%; height: min(72vh, 620px); min-height: 360px; }
@@ -254,6 +258,8 @@
     .ward-map-row-name { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; }
     .ward-map-row-dot { width: 9px; height: 9px; flex: 0 0 auto; border-radius: 50%; background: var(--green); }
     .ward-map-row-count { color: var(--green); font-size: 13px; font-weight: 850; white-space: nowrap; }
+    .ward-map-row-count[data-view-ward-members] { border: 0; padding: 4px 0 4px 6px; background: transparent; cursor: pointer; font: inherit; }
+    .ward-members-table td { vertical-align: top; }
     .ward-map-centre-list { max-height: 620px; overflow: auto; }
     .ward-map-centre-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 7px 10px; padding: 10px; border: 1px solid var(--line); border-radius: 9px; background: #fff; }
     .ward-map-centre-row strong { display: block; overflow-wrap: anywhere; font-size: 12px; }
@@ -658,6 +664,8 @@
       let scope = 'Kinangop';
       let stationSeedChanged = false;
       let activeStationId = '';
+      let activeWardMemberList = '';
+      let statisticsWardFilter = 'all';
       let memberDraftStationId = '';
       let memberDraftStationNumber = 0;
       let wardMapLayer = 'wards';
@@ -734,6 +742,7 @@
 
       const visibleConstituencies = () => ['Kinangop'];
       const visibleWards = () => wards.filter(ward => visibleConstituencies().includes(ward.constituency));
+      const canViewWardMemberDetails = () => Boolean(currentUser && allowedSectionsForUser(currentUser).includes('members'));
       const visibleMembers = () => data.members.filter(member => visibleConstituencies().includes(member.constituency));
       const visibleStations = () => data.stations.filter(station => visibleConstituencies().includes(station.constituency));
       const visibleEvents = () => data.events.filter(event =>
@@ -1210,12 +1219,15 @@
       }
 
       function constituencyCards() {
+        const canViewMembers = canViewWardMemberDetails();
         return visibleConstituencies().map(constituency => {
           const constituencyWards = wards.filter(ward => ward.constituency === constituency);
           const wardCards = constituencyWards.map(ward => `
             <div class="ward-card">
                 <div><strong>${escapeHtml(ward.name)}</strong><small>${countWardCentres(ward.name)} centres · ${countWardStations(ward.name)} polling stations</small></div>
-              <span class="ward-total">${countWardMembers(ward.name)} <small>members</small></span>
+              ${canViewMembers
+                ? `<button class="ward-total ward-total-button" type="button" data-view-ward-members="${escapeHtml(ward.name)}" aria-label="View ${escapeHtml(ward.name)} ward members">${countWardMembers(ward.name)} <small>members</small></button>`
+                : `<span class="ward-total">${countWardMembers(ward.name)} <small>members</small></span>`}
             </div>`).join('');
           return `<section class="constituency-card">
             <div class="constituency-head"><h3>${escapeHtml(constituency)}</h3><span class="count-badge">${constituencyWards.length} wards</span></div>
@@ -1224,8 +1236,27 @@
         }).join('');
       }
 
+      function wardMembersPanel(wardName) {
+        if (!canViewWardMemberDetails()) return '';
+        const members = visibleMembers().filter(member => member.ward === wardName)
+          .slice().sort((a, b) => a.name.localeCompare(b.name));
+        const rows = members.map(member => {
+          const station = member.stationId
+            ? visibleStations().find(item => String(item.id) === String(member.stationId))
+            : visibleStations().find(item => item.ward === wardName && normalize(item.name) === normalize(member.station));
+          const centreName = station?.name || member.station || 'Not assigned';
+          const stationNumber = Number(member.stationNumber);
+          return `<tr><td><strong>${escapeHtml(member.name)}</strong></td><td>${escapeHtml(primaryPhone(member) || '—')}</td><td>${escapeHtml(centreName)}</td><td>${stationNumber ? `Polling station ${stationNumber}` : 'Not assigned'}</td></tr>`;
+        }).join('');
+        return `<section class="panel ward-members-panel" id="wardMembersPanel" aria-live="polite">
+          <div class="panel-title"><div><h2>${escapeHtml(wardName)} ward members</h2><p>${members.length} member${members.length === 1 ? '' : 's'} with their polling centre and station assignments.</p></div><button class="btn secondary" type="button" data-close-ward-members>Close</button></div>
+          ${rows ? `<div class="table-wrap"><table class="ward-members-table"><thead><tr><th>Member</th><th>Phone</th><th>Polling centre</th><th>Polling station</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<div class="empty">No members are recorded in this ward yet.</div>'}
+        </section>`;
+      }
+
       function wardMapPanel() {
         const mapWards = visibleWards();
+        const canViewMembers = canViewWardMemberDetails();
         const stations = visibleStations().slice().sort((a, b) =>
           a.ward.localeCompare(b.ward) || a.name.localeCompare(b.name)
         );
@@ -1262,7 +1293,9 @@
           </g>`;
         }).join('');
         const wardRows = mapWards.map(ward => `
-          <div class="ward-map-row"><span class="ward-map-row-name"><span class="ward-map-row-dot" aria-hidden="true"></span>${escapeHtml(ward.name)}</span><span class="ward-map-row-count">${countWardMembers(ward.name).toLocaleString()} members</span></div>`
+          <div class="ward-map-row"><span class="ward-map-row-name"><span class="ward-map-row-dot" aria-hidden="true"></span>${escapeHtml(ward.name)}</span>${canViewMembers
+            ? `<button class="ward-map-row-count" type="button" data-view-ward-members="${escapeHtml(ward.name)}">${countWardMembers(ward.name).toLocaleString()} members</button>`
+            : `<span class="ward-map-row-count">${countWardMembers(ward.name).toLocaleString()} members</span>`}</div>`
         ).join('');
         const stationRows = stations.map(station => {
           const mapped = Boolean(mapPointForCoordinates(station.latitude, station.longitude, station.ward));
@@ -1294,6 +1327,16 @@
         </section>`;
       }
 
+      function dashboardMetric(title, icon, value, detail, destination) {
+        const requiredSection = destination === 'statistics-missing' ? 'statistics' : destination;
+        const hasAccess = allowedSectionsForUser(currentUser).includes(requiredSection);
+        const tag = hasAccess ? 'button' : 'article';
+        const attributes = hasAccess
+          ? `type="button" class="stat stat-link" data-dashboard-view="${destination}" aria-label="Open ${escapeHtml(title)} details"`
+          : 'class="stat"';
+        return `<${tag} ${attributes}><div class="stat-top">${escapeHtml(title)} <span class="stat-icon">${icon}</span></div><strong>${value}</strong>${detail ? `<small>${detail}</small>` : ''}</${tag}>`;
+      }
+
       function overview() {
         const voters = registeredVoterTotal();
         const wardCount = visibleWards().length;
@@ -1312,10 +1355,10 @@
           <div class="hero-actions"><button class="btn secondary" type="button" data-export-members>⇩ Export members</button><button class="btn secondary" type="button" data-go="statistics">▤ Statistics</button><button class="btn secondary" type="button" data-go="growth">↗ Growth</button><button class="btn hero-primary" type="button" data-go="members">＋ Add a member</button></div></div>
         </section>
         <div class="stats">
-          <article class="stat"><div class="stat-top">Registered members <span class="stat-icon">♙</span></div><strong>${visibleMembers().length}</strong></article>
-          <article class="stat"><div class="stat-top">Polling stations <span class="stat-icon">▦</span></div><strong>${countStations('Kinangop').toLocaleString()}</strong><small>${countCentres('Kinangop')} polling centres</small></article>
-          <article class="stat"><div class="stat-top">Wards <span class="stat-icon">⌖</span></div><strong>${wardCount}</strong></article>
-          <article class="stat"><div class="stat-top">Wards without stations <span class="stat-icon">!</span></div><strong>${missingStationWards} <small style="display:inline;color:var(--muted);font-size:12px">of ${wardCount}</small></strong></article>
+          ${dashboardMetric('Registered members', '♙', visibleMembers().length.toLocaleString(), '', 'members')}
+          ${dashboardMetric('Polling stations', '▦', countStations('Kinangop').toLocaleString(), `${countCentres('Kinangop')} polling centres`, 'stations')}
+          ${dashboardMetric('Wards', '⌖', wardCount.toLocaleString(), '', 'statistics')}
+          ${dashboardMetric('Wards without stations', '!', `${missingStationWards} of ${wardCount}`, 'Open wards without polling centres', 'statistics-missing')}
         </div>
         ${wardMapPanel()}
         ${currentUser.isAdmin ? `<button class="submission-callout" type="button" data-go="submissions"><span class="submission-icon">☷</span><span class="submission-copy"><strong>${pending ? `${pending} agent submission${pending === 1 ? '' : 's'} waiting for approval` : 'No submissions waiting'}</strong><small>Agent records stay out of the member directory until approved.</small></span><span class="submission-arrow">›</span></button>` : ''}
@@ -1325,7 +1368,8 @@
           ${upcoming.length ? `<div class="upcoming-list">${upcoming.slice(0, 3).map(event => `<div><span class="upcoming-dot"></span><strong>${escapeHtml(event.title)}</strong><small>${escapeHtml(formatEventDate(event))}</small></div>`).join('')}</div>` : '<div class="empty meeting-empty">No upcoming meetings. Schedule one from the Diary.</div>'}
         </section>
         <div class="section-head"><div><h2>Wards</h2><p>Kinangop's eight wards and their polling station coverage.</p></div></div>
-        <div class="constituency-grid">${constituencyCards()}</div>`;
+        <div class="constituency-grid">${constituencyCards()}</div>
+        ${activeWardMemberList ? wardMembersPanel(activeWardMemberList) : ''}`;
       }
 
       function memberForm(preselectedStation = null, preselectedStationNumber = 0) {
@@ -1680,16 +1724,33 @@
             : 'No member linked';
         };
         const accountRows = accounts.map(account => {
+          const linkedMember = memberOptions.find(member => String(member.id) === String(account.memberId || ''));
           const action = account.isAdmin ? '' : `${account.status === 'active'
             ? `<button class="btn danger" type="button" data-user-action="disable" data-user-id="${escapeHtml(account.id)}">Disable</button>`
             : `<button class="btn secondary" type="button" data-user-action="approve" data-user-id="${escapeHtml(account.id)}">${account.status === 'pending' ? 'Approve login' : 'Reactivate'}</button>`}
             <button class="btn secondary" type="button" data-reset-user="${escapeHtml(account.id)}">Reset password</button>`;
           const edit = account.isAdmin ? '' : `<button class="btn secondary" type="button" data-edit-account="${escapeHtml(account.id)}">Edit</button>`;
+          const stationId = account.stationId || linkedMember?.stationId;
+          const station = stationId
+            ? data.stations.find(item => String(item.id) === String(stationId))
+            : data.stations.find(item => item.constituency === 'Kinangop' && item.ward === (account.ward || linkedMember?.ward) && normalize(item.name) === normalize(linkedMember?.station));
+          const stationName = station
+            ? station.name
+            : stationId
+              ? 'Centre saved'
+              : '—';
+          const stationNumber = Number(account.stationNumber) || Number(linkedMember?.stationNumber) || 0;
+          const stationDetails = stationNumber
+            ? `${stationName} · Station ${stationNumber}`
+            : stationName;
+          const pageSummary = account.isAdmin
+            ? 'All administrator pages'
+            : (account.pagePermissions || []).map(permission => permissionLabels[permission] || permission).join(', ') || 'No pages assigned';
           return `<tr><td><strong>${escapeHtml(account.displayName)}</strong><small class="account-login">Login: ${escapeHtml(account.username)}</small></td>
             <td>${memberSummary(account.memberId)}</td>
             <td>${escapeHtml(account.isAdmin ? 'Administrator' : account.role === 'agent' ? 'Field agent' : 'Campaign user')}</td>
-            <td>Kinangop</td><td>${escapeHtml(account.ward || '—')}</td><td>${escapeHtml(account.phone || '—')}</td>
-            <td>${escapeHtml(account.stationId ? data.stations.find(station => station.id === account.stationId)?.name || 'Centre saved' : '—')}</td>
+            <td>Kinangop</td><td>${escapeHtml(account.ward || linkedMember?.ward || '—')}</td><td>${escapeHtml(account.phone || (linkedMember ? primaryPhone(linkedMember) : '') || '—')}</td>
+            <td>${escapeHtml(stationDetails)}</td><td>${escapeHtml(pageSummary)}</td>
             <td><span class="access-status">${escapeHtml(accountStatus(account))}</span></td>
             <td>${escapeHtml(formatAccessDate(account.createdAt))}</td><td>${edit}${action || (account.isAdmin ? 'Owner' : '')}</td></tr>`;
         }).join('');
@@ -1737,7 +1798,7 @@
           </section>
           <section class="panel"><div class="panel-title"><h2>Account approvals</h2><p>Only active accounts can log in. Approving or disabling takes effect the next time the user signs in. Reset codes expire after 1 hour.</p></div>
             ${resetCodeCard}
-            ${accountRows ? `<div class="table-wrap"><table><thead><tr><th>User / login</th><th>Linked member</th><th>Account type</th><th>Constituency</th><th>Ward</th><th>Phone</th><th>Polling centre</th><th>Status</th><th>Created</th><th>Action</th></tr></thead><tbody>${accountRows}</tbody></table></div>` : '<div class="empty">No accounts yet.</div>'}
+            ${accountRows ? `<div class="table-wrap"><table><thead><tr><th>User / login</th><th>Linked member</th><th>Account type</th><th>Constituency</th><th>Ward</th><th>Phone</th><th>Polling centre / station</th><th>Pages this user can view</th><th>Status</th><th>Created</th><th>Action</th></tr></thead><tbody>${accountRows}</tbody></table></div>` : '<div class="empty">No accounts yet.</div>'}
           </section>
           ${editAccountPanel}
           <section class="panel"><div class="panel-title"><h2>Onboarding codes</h2><p>Codes are stored as hashes; the original code cannot be viewed again after this screen.</p></div>
@@ -1776,7 +1837,21 @@
             <div class="field"><label for="accountStation">Polling centre</label><select id="accountStation" name="stationId"><option value="">Not assigned</option>${stationChoices.map(station => `<option value="${escapeHtml(station.id)}"${station.id === editableStationId ? ' selected' : ''}>${escapeHtml(station.name)}</option>`).join('')}</select><span class="hint">${linkedMember && !account.stationId ? 'Previously recorded on the linked member. Choose or change the centre here.' : 'Choose a centre in the selected ward.'}</span></div>
             <div class="field"><label for="accountStationNumber">Polling station number</label><select id="accountStationNumber" name="stationNumber"${selectedStation ? '' : ' disabled'}><option value="">Choose a centre first</option>${selectedStation ? Array.from({ length: stationCount }, (_, index) => index + 1).map(number => `<option value="${number}"${number === editableStationNumber ? ' selected' : ''}>Polling station ${number}</option>`).join('') : ''}</select></div>
             <div class="field full"><label>Pages this user can view</label><div class="form-grid">${permissionOptions}</div><span class="hint">Administrators always retain all pages. A field agent can be granted regular pages in addition to Agent portal.</span></div>
-          </div><div class="form-actions"><button class="btn" type="submit">Save user details</button><button class="btn secondary" type="button" data-cancel-account-edit>Cancel</button></div></form></section>`;
+          </div><div class="form-actions"><button class="btn" type="submit" data-account-save disabled>Save user details</button><button class="btn secondary" type="button" data-cancel-account-edit>Cancel</button></div></form></section>`;
+      }
+
+      function accountEditSnapshot(form) {
+        return JSON.stringify(Array.from(new FormData(form).entries()));
+      }
+
+      function syncAccountSaveButton(form, setBaseline = false) {
+        const button = form.querySelector('[data-account-save]');
+        if (!button) return;
+        const snapshot = accountEditSnapshot(form);
+        if (setBaseline || form.dataset.initialSnapshot === undefined) {
+          form.dataset.initialSnapshot = snapshot;
+        }
+        button.disabled = snapshot === form.dataset.initialSnapshot;
       }
 
       function searchPage() {
@@ -1795,7 +1870,10 @@
       function statisticsPage() {
         const memberCount = visibleMembers().length;
         const stationCount = countStations('Kinangop');
-        const wardRows = visibleWards().map(ward => {
+        const reportWards = statisticsWardFilter === 'missing-centres'
+          ? visibleWards().filter(ward => countWardCentres(ward.name) === 0)
+          : visibleWards();
+        const wardRows = reportWards.map(ward => {
           const memberCountInWard = countWardMembers(ward.name);
           const stationCountInWard = countWardStations(ward.name);
           const centreCountInWard = countWardCentres(ward.name);
@@ -1803,9 +1881,9 @@
             .reduce((total, station) => total + (Number(station.voters) || 0), 0);
           return `<tr><td><strong>${escapeHtml(ward.name)}</strong></td><td>${memberCountInWard}</td><td>${centreCountInWard}</td><td>${stationCountInWard}</td><td>${voterCount.toLocaleString()}</td><td>${memberCount ? Math.round(memberCountInWard / memberCount * 100) : 0}%</td></tr>`;
         }).join('');
-        return `<div class="welcome"><div><div class="eyebrow">Reporting</div><h2>Kinangop statistics</h2><p>Member, polling station, and registered voter coverage by ward.</p></div><button class="btn secondary" type="button" data-export-members>⇩ Export members</button></div>
+        return `<div class="welcome"><div><div class="eyebrow">Reporting</div><h2>${statisticsWardFilter === 'missing-centres' ? 'Wards without polling centres' : 'Kinangop statistics'}</h2><p>${statisticsWardFilter === 'missing-centres' ? `${reportWards.length} wards have no polling centres recorded.` : 'Member, polling station, and registered voter coverage by ward.'}</p></div><button class="btn secondary" type="button" data-export-members>⇩ Export members</button></div>
           <div class="stats"><article class="stat"><div class="stat-top">Registered members</div><strong>${memberCount.toLocaleString()}</strong></article><article class="stat"><div class="stat-top">Registered voters</div><strong>${registeredVoterTotal().toLocaleString()}</strong></article><article class="stat"><div class="stat-top">Polling stations</div><strong>${stationCount.toLocaleString()}</strong></article><article class="stat"><div class="stat-top">Wards covered</div><strong>${visibleWards().length}</strong></article></div>
-          <section class="panel"><div class="panel-title"><h2>Ward breakdown</h2><p>Voter totals are recorded per polling centre; station counts are shown separately.</p></div><div class="table-wrap"><table><thead><tr><th>Ward</th><th>Members</th><th>Centres</th><th>Polling stations</th><th>Registered voters</th><th>Share of members</th></tr></thead><tbody>${wardRows}</tbody></table></div></section>`;
+          <section class="panel"><div class="panel-title"><div><h2>${statisticsWardFilter === 'missing-centres' ? 'Wards without polling centres' : 'Ward breakdown'}</h2><p>Voter totals are recorded per polling centre; station counts are shown separately.</p></div>${statisticsWardFilter === 'missing-centres' ? '<button class="btn secondary" type="button" data-all-ward-statistics>Show all wards</button>' : ''}</div><div class="table-wrap"><table><thead><tr><th>Ward</th><th>Members</th><th>Centres</th><th>Polling stations</th><th>Registered voters</th><th>Share of members</th></tr></thead><tbody>${wardRows || '<tr><td colspan="6">Every ward has at least one polling centre recorded.</td></tr>'}</tbody></table></div></section>`;
       }
 
       function growthPage() {
@@ -2049,64 +2127,69 @@
         }
       }
 
+      async function saveUserDetails(form) {
+        if (!currentUser?.isAdmin) {
+          notify('Only an administrator can edit user details.', true);
+          return;
+        }
+        const fields = new FormData(form);
+        const profileId = String(fields.get('profileId') || '');
+        const displayName = String(fields.get('displayName') || '').trim();
+        const phone = String(fields.get('phone') || '').trim();
+        const ward = String(fields.get('ward') || '');
+        const stationId = String(fields.get('stationId') || '');
+        const stationNumber = fields.get('stationNumber') ? Number(fields.get('stationNumber')) : 0;
+        const pagePermissions = fields.getAll('pagePermission').map(String);
+        const station = stationId
+          ? data.stations.find(item => item.id === stationId && item.constituency === 'Kinangop' && item.ward === ward)
+          : null;
+        if (!displayName || displayName.length > 100 || !wards.some(item => item.name === ward && item.constituency === 'Kinangop')) {
+          notify('Enter a valid user name and Kinangop ward.', true);
+          return;
+        }
+        if (phone && !validPhone(phone)) {
+          notify('Enter a valid telephone number.', true);
+          return;
+        }
+        if (stationId && (!station || (stationNumber && (!Number.isSafeInteger(stationNumber) || stationNumber < 1 ||
+          stationNumber > (Number(station.stationCount) || 1))))) {
+          notify('Choose a valid polling centre and, if needed, a polling station number.', true);
+          return;
+        }
+        if (!stationId && stationNumber) {
+          notify('Choose a polling centre before assigning a polling station number.', true);
+          return;
+        }
+        const saveButton = form.querySelector('[data-account-save]');
+        syncAccountSaveButton(form);
+        if (!saveButton || saveButton.disabled) return;
+        saveButton.disabled = true;
+        try {
+          await callAuthAction('update_user_details', {
+            profileId, displayName, phone, ward, stationId, stationNumber, pagePermissions
+          });
+          await refreshAccess();
+          if (currentUser.id === profileId) {
+            currentUser.displayName = displayName;
+            currentUser.phone = phone;
+            currentUser.ward = ward;
+            currentUser.stationId = stationId;
+            currentUser.stationNumber = stationNumber;
+            currentUser.pagePermissions = pagePermissions;
+          }
+          editingAccountId = '';
+          render();
+          notify('User details and page rights saved successfully.');
+        } catch (error) {
+          syncAccountSaveButton(form);
+          notify(error instanceof Error ? error.message : 'Could not save user details.', true);
+        }
+      }
+
       async function updateAccountStatus(id, status) {
         if (!currentUser?.isAdmin) {
           notify('Only an administrator can change account access.', true);
           return;
-        }
-
-        async function saveUserDetails(form) {
-          if (!currentUser?.isAdmin) {
-            notify('Only an administrator can edit user details.', true);
-            return;
-          }
-          const fields = new FormData(form);
-          const profileId = String(fields.get('profileId') || '');
-          const displayName = String(fields.get('displayName') || '').trim();
-          const phone = String(fields.get('phone') || '').trim();
-          const ward = String(fields.get('ward') || '');
-          const stationId = String(fields.get('stationId') || '');
-          const stationNumber = fields.get('stationNumber') ? Number(fields.get('stationNumber')) : 0;
-          const pagePermissions = fields.getAll('pagePermission').map(String);
-          const station = stationId
-            ? data.stations.find(item => item.id === stationId && item.constituency === 'Kinangop' && item.ward === ward)
-            : null;
-          if (!displayName || displayName.length > 100 || !wards.some(item => item.name === ward && item.constituency === 'Kinangop')) {
-            notify('Enter a valid user name and Kinangop ward.', true);
-            return;
-          }
-          if (phone && !validPhone(phone)) {
-            notify('Enter a valid telephone number.', true);
-            return;
-          }
-          if (stationId && (!station || !Number.isSafeInteger(stationNumber) || stationNumber < 1 ||
-            stationNumber > (Number(station.stationCount) || 1))) {
-            notify('Choose a valid polling station number at the selected centre.', true);
-            return;
-          }
-          if (!stationId && stationNumber) {
-            notify('Choose a polling centre before assigning a polling station number.', true);
-            return;
-          }
-          try {
-            await callAuthAction('update_user_details', {
-              profileId, displayName, phone, ward, stationId, stationNumber, pagePermissions
-            });
-            await refreshAccess();
-            if (currentUser.id === profileId) {
-              currentUser.displayName = displayName;
-              currentUser.phone = phone;
-              currentUser.ward = ward;
-              currentUser.stationId = stationId;
-              currentUser.stationNumber = stationNumber;
-              currentUser.pagePermissions = pagePermissions;
-            }
-            editingAccountId = '';
-            render();
-            notify('User details and page rights saved.');
-          } catch (error) {
-            notify(error instanceof Error ? error.message : 'Could not save user details.', true);
-          }
         }
         const account = authData.accounts.find(item => item.id === id && !item.isAdmin);
         if (!account || !['active', 'disabled'].includes(status)) {
@@ -2188,6 +2271,8 @@
           : currentSection === 'submissions' ? submissionsPage()
           : currentSection === 'access' ? accessPage()
           : settingsPage();
+        const accountEditForm = content.querySelector('#accountEditForm');
+        if (accountEditForm) syncAccountSaveButton(accountEditForm, true);
       }
 
       function updateMemberStations() {
@@ -2811,11 +2896,17 @@
         if (event.target.id === 'eventConstituency') updateEventWards();
         if (event.target.id === 'submissionWard') updateSubmissionStations();
         if (event.target.id === 'submissionStation') updateSubmissionStationNumbers();
+        const accountEditForm = event.target.closest('#accountEditForm');
+        if (accountEditForm) syncAccountSaveButton(accountEditForm);
         if (event.target.id === 'stationFile' && event.target.files[0]) importStations(event.target.files[0]);
         if (event.target.dataset.invitee) {
           event.target.checked ? selectedInvitees.add(event.target.dataset.invitee) : selectedInvitees.delete(event.target.dataset.invitee);
           render();
         }
+      });
+      document.addEventListener('input', event => {
+        const accountEditForm = event.target.closest('#accountEditForm');
+        if (accountEditForm) syncAccountSaveButton(accountEditForm);
       });
       document.addEventListener('click', async event => {
         const authModeButton = event.target.closest('[data-auth-mode]');
@@ -3019,6 +3110,7 @@
         }
         const sectionButton = event.target.closest('[data-section]');
         if (sectionButton) {
+          statisticsWardFilter = 'all';
           currentSection = sectionButton.dataset.section;
           if (currentSection !== 'members') {
             memberDraftStationId = '';
@@ -3031,6 +3123,8 @@
         }
         const goButton = event.target.closest('[data-go]');
         if (goButton) {
+          activeWardMemberList = '';
+          statisticsWardFilter = 'all';
           currentSection = goButton.dataset.go;
           if (currentSection !== 'members') {
             memberDraftStationId = '';
@@ -3038,6 +3132,43 @@
           }
           if (currentSection === 'stations') activeStationId = '';
           notificationOpen = false;
+          render();
+          return;
+        }
+        const dashboardView = event.target.closest('[data-dashboard-view]');
+        if (dashboardView) {
+          const destination = dashboardView.dataset.dashboardView;
+          const section = destination === 'statistics-missing' ? 'statistics' : destination;
+          if (!allowedSectionsForUser(currentUser).includes(section)) {
+            notify('Your account does not have permission to open that data.', true);
+            return;
+          }
+          activeWardMemberList = '';
+          statisticsWardFilter = destination === 'statistics-missing' ? 'missing-centres' : 'all';
+          currentSection = section;
+          if (section === 'stations') activeStationId = '';
+          notificationOpen = false;
+          render();
+          return;
+        }
+        if (event.target.closest('[data-all-ward-statistics]')) {
+          statisticsWardFilter = 'all';
+          render();
+          return;
+        }
+        const viewWardMembers = event.target.closest('[data-view-ward-members]');
+        if (viewWardMembers) {
+          if (!canViewWardMemberDetails()) {
+            notify('Your account does not have permission to view member details.', true);
+            return;
+          }
+          activeWardMemberList = viewWardMembers.dataset.viewWardMembers;
+          render();
+          document.getElementById('wardMembersPanel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          return;
+        }
+        if (event.target.closest('[data-close-ward-members]')) {
+          activeWardMemberList = '';
           render();
           return;
         }

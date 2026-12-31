@@ -19,6 +19,7 @@ class HttpError extends Error {
     super(message);
     this.status = status;
   }
+
 }
 
 function respond(status: number, body: Record<string, unknown>) {
@@ -117,6 +118,7 @@ function inviteRecord(row: Record<string, unknown>) {
 }
 
 function profileRecord(row: Record<string, unknown>) {
+  const pagePermissions = Array.isArray(row.page_permissions) ? row.page_permissions.map(String) : [];
   return {
     id: row.id,
     username: row.username,
@@ -125,6 +127,10 @@ function profileRecord(row: Record<string, unknown>) {
     ward: row.ward,
     scope: row.scope,
     role: row.role,
+    phone: row.phone || "",
+    stationId: row.station_id || "",
+    stationNumber: Number(row.station_number) || 0,
+    pagePermissions,
     isAdmin: row.role === "admin",
     status: row.status,
     createdAt: row.created_at,
@@ -199,6 +205,9 @@ async function handleAction(request: Request, body: Record<string, unknown>) {
       role: invite.role,
       status: "pending",
       scope: "Kinangop",
+      page_permissions: invite.role === "agent"
+        ? ["agent"]
+        : ["overview", "search", "members", "stations", "events", "statistics", "growth", "settings"],
     });
     if (profileError) {
       await supabase.auth.admin.deleteUser(user.id);
@@ -358,7 +367,7 @@ async function handleAction(request: Request, body: Record<string, unknown>) {
   if (action === "list_access") {
     const [{ data: profiles, error: profilesError }, { data: invites, error: invitesError }] = await Promise.all([
       supabase.from("profiles")
-        .select("id, username, display_name, member_id, ward, role, status, scope, created_at")
+        .select("id, username, display_name, member_id, ward, role, status, scope, phone, station_id, station_number, page_permissions, created_at")
         .order("created_at", { ascending: true }),
       supabase.from("invitation_codes")
         .select("id, username, display_name, member_id, ward, role, created_at, expires_at, used_at, revoked_at")
@@ -387,6 +396,63 @@ async function handleAction(request: Request, body: Record<string, unknown>) {
     }
     const { error } = await supabase.from("profiles").update({ status }).eq("id", profile.id);
     if (error) throw new HttpError(500, "Could not update account access.");
+    return { updated: true };
+  }
+
+  if (action === "update_user_details") {
+    const profileId = String(body.profileId ?? "");
+    const displayName = String(body.displayName ?? "").trim();
+    const phone = String(body.phone ?? "").trim();
+    const ward = String(body.ward ?? "").trim();
+    const stationId = String(body.stationId ?? "").trim();
+    const stationNumber = Number(body.stationNumber) || 0;
+    const pagePermissions = Array.isArray(body.pagePermissions)
+      ? body.pagePermissions.map(String).filter(value =>
+        ["overview", "search", "members", "stations", "events", "statistics", "growth", "submissions", "access", "settings", "agent"].includes(value)
+      )
+      : [];
+    const validWards = ["Engineer", "Gathara", "North Kinangop", "Murungaru", "Njabini/Kiburu", "Nyakio", "Githabai", "Magumu"];
+    const compactPhone = phone.replace(/[\s().-]/g, "");
+    if (!displayName || displayName.length > 100 || !validWards.includes(ward)) {
+      throw new HttpError(400, "Enter a valid user name and Kinangop ward.");
+    }
+    if (phone && !/^\+?\d{7,15}$/.test(compactPhone)) {
+      throw new HttpError(400, "Enter a valid telephone number.");
+    }
+    const { data: profile, error: profileError } = await supabase.from("profiles")
+      .select("id, role")
+      .eq("id", profileId)
+      .maybeSingle();
+    if (profileError) throw new HttpError(500, "Could not find that account.");
+    if (!profile || profile.role === "admin" || profile.id === admin.id) {
+      throw new HttpError(400, "That administrator account cannot be changed here.");
+    }
+    if (stationId) {
+      const { data: campaign, error: campaignError } = await supabase.from("campaign_state")
+        .select("payload")
+        .eq("singleton", true)
+        .single();
+      if (campaignError) throw new HttpError(500, "Could not verify the polling centre.");
+      const stations = Array.isArray(campaign.payload?.stations) ? campaign.payload.stations as Record<string, unknown>[] : [];
+      const station = stations.find(item => String(item.id) === stationId);
+      const stationCount = Number(station?.stationCount) || 1;
+      if (!station || station.constituency !== "Kinangop" || station.ward !== ward ||
+        (stationNumber && (!Number.isSafeInteger(stationNumber) || stationNumber < 1 || stationNumber > stationCount))) {
+        throw new HttpError(400, "Choose a valid polling station number at the selected centre.");
+      }
+    } else if (stationNumber) {
+      throw new HttpError(400, "Choose a polling centre before assigning a polling station number.");
+    }
+    const { error } = await supabase.from("profiles").update({
+      display_name: displayName,
+      phone: compactPhone || null,
+      ward,
+      station_id: stationId || null,
+      station_number: stationNumber || null,
+      page_permissions: [...new Set(pagePermissions)],
+    }).eq("id", profile.id);
+    if (error) throw new HttpError(500, "Could not save user details.");
+    await supabase.auth.admin.updateUserById(profile.id, { user_metadata: { display_name: displayName } });
     return { updated: true };
   }
 
